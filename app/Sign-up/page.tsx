@@ -1,21 +1,19 @@
-"use client"
 import { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { useRouter } from "next/navigation";
+import { motion } from "framer-motion";
+import { useNavigate, Link } from "react-router-dom";
 import { Mail, Lock, User, Eye, EyeOff, Check } from "lucide-react";
 
-export default function Auth() {
-  const [tab, setTab] = useState<"login" | "signup">("login");
+export default function SignUp() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const router = useRouter();
+  const navigate = useNavigate();
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setTimeout(() => {
       setLoading(false);
-      router.push(tab === "signup" ? "/onboarding" : "/dashboard");
+      navigate("/onboarding");
     }, 1200);
   };
 
@@ -54,64 +52,31 @@ export default function Auth() {
             <p className="text-xs text-muted-foreground mt-1">Eat smarter. Live better.</p>
           </div>
 
-          {/* Tabs */}
-          <div className="flex relative">
-            {(["login", "signup"] as const).map((t) => (
-              <button
-                key={t}
-                onClick={() => setTab(t)}
-                className={`flex-1 py-3 text-sm font-semibold transition-colors ${tab === t ? "text-foreground" : "text-muted-foreground"
-                  }`}
-              >
-                {t === "login" ? "Login" : "Sign Up"}
-              </button>
-            ))}
-            <motion.div
-              layoutId="auth-tab"
-              className="absolute bottom-0 h-0.5 w-1/2 bg-primary rounded-full"
-              animate={{ x: tab === "login" ? "0%" : "100%" }}
-              transition={{ type: "spring", stiffness: 400, damping: 30 }}
-            />
+          <div className="text-center">
+            <h2 className="text-xl font-bold text-foreground">Create Account</h2>
+            <p className="text-xs text-muted-foreground mt-1">Start your nutrition journey</p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={tab}
-                initial={{ opacity: 0, x: tab === "login" ? -8 : 8 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0 }}
-                className="space-y-3.5"
-              >
-                {tab === "signup" && (
-                  <div className="relative">
-                    <User size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                    <input placeholder="Full name" className="input-glass w-full pl-10" />
-                  </div>
-                )}
-                <div className="relative">
-                  <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                  <input type="email" placeholder="Email" className="input-glass w-full pl-10" defaultValue="demo@nutriai.com" />
-                </div>
-                <div className="relative">
-                  <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    placeholder="Password"
-                    className="input-glass w-full pl-10 pr-10"
-                    defaultValue="password123"
-                  />
-                  <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground">
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-                {tab === "login" && (
-                  <p className="text-[11px] text-muted-foreground text-right cursor-pointer hover:text-primary transition-colors">
-                    Forgot password?
-                  </p>
-                )}
-              </motion.div>
-            </AnimatePresence>
+            <div className="relative">
+              <User size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input placeholder="Full name" className="input-glass w-full pl-10" />
+            </div>
+            <div className="relative">
+              <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input type="email" placeholder="Email" className="input-glass w-full pl-10" />
+            </div>
+            <div className="relative">
+              <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type={showPassword ? "text" : "password"}
+                placeholder="Password"
+                className="input-glass w-full pl-10 pr-10"
+              />
+              <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground">
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
 
             <motion.button
               whileTap={{ scale: 0.98 }}
@@ -121,7 +86,7 @@ export default function Auth() {
             >
               {loading ? (
                 <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }} className="w-5 h-5 border-2 border-foreground/20 border-t-foreground rounded-full" />
-              ) : tab === "login" ? "Sign In" : "Create Account"}
+              ) : "Create Account"}
             </motion.button>
           </form>
 
@@ -136,11 +101,7 @@ export default function Auth() {
           </motion.button>
 
           <p className="text-center text-[11px] text-muted-foreground">
-            {tab === "login" ? (
-              <>Don't have an account? <button onClick={() => setTab("signup")} className="text-primary font-semibold">Sign up</button></>
-            ) : (
-              <>Already have an account? <button onClick={() => setTab("login")} className="text-primary font-semibold">Login</button></>
-            )}
+            Already have an account? <Link to="/sign-in" className="text-primary font-semibold">Sign in</Link>
           </p>
         </motion.div>
       </div>

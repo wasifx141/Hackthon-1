@@ -1,3 +1,4 @@
+"use client";
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Star, Sparkles, X, MessageSquare, Send } from "lucide-react";
@@ -98,11 +99,10 @@ export default function FeedbackModal({ isOpen, onClose, mealName }: FeedbackMod
                       >
                         <Star
                           size={40}
-                          className={`transition-all duration-300 ${
-                            star <= activeRating
+                          className={`transition-all duration-300 ${star <= activeRating
                               ? "fill-amber-400 text-amber-400"
                               : "text-white/10"
-                          }`}
+                            }`}
                           strokeWidth={1.5}
                         />
                         {star <= activeRating && (
