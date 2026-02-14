@@ -1,21 +1,21 @@
 "use client"
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { useNavigate } from "react-router-dom";
+import { useRouter } from "next/navigation";
 import { Mail, Lock, User, Eye, EyeOff, Check } from "lucide-react";
 
 export default function Auth() {
   const [tab, setTab] = useState<"login" | "signup">("login");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const navigate = useNavigate();
+  const router = useRouter();
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setTimeout(() => {
       setLoading(false);
-      navigate(tab === "signup" ? "/onboarding" : "/dashboard");
+      router.push(tab === "signup" ? "/onboarding" : "/dashboard");
     }, 1200);
   };
 
@@ -60,9 +60,8 @@ export default function Auth() {
               <button
                 key={t}
                 onClick={() => setTab(t)}
-                className={`flex-1 py-3 text-sm font-semibold transition-colors ${
-                  tab === t ? "text-foreground" : "text-muted-foreground"
-                }`}
+                className={`flex-1 py-3 text-sm font-semibold transition-colors ${tab === t ? "text-foreground" : "text-muted-foreground"
+                  }`}
               >
                 {t === "login" ? "Login" : "Sign Up"}
               </button>
