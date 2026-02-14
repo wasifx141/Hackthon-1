@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import {
     ChevronLeft, Check, Activity, Target, Dumbbell, Sofa, PersonStanding, Bike,
     ArrowDown, Scale, Sparkles, Rocket, Heart, Utensils, Globe, ShieldCheck,
-    ChevronRight, Flame, Trophy
-} from
-    "lucide-react";
+    ChevronRight, Flame, Trophy, Loader2
+} from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { calculateDailyCalories, calculateBMI, getBMICategory, type CalorieInput } from "@/lib/calorieCalculator";
+import { toast } from "sonner";
 
 const steps = [
     { label: "You", icon: PersonStanding },
@@ -66,24 +68,39 @@ function CountUp({ target }: { target: number; }) {
 
 export default function Onboarding() {
     const router = useRouter();
+    const supabase = createClient();
     const [step, setStep] = useState(0);
-    const [name, setName] = useState("Ahmed");
+    const [name, setName] = useState("");
     const [age, setAge] = useState(25);
     const [gender, setGender] = useState("Male");
-    const [weight, setWeight] = useState(85);
-    const [height, setHeight] = useState(175);
+    const [weight, setWeight] = useState(70);
+    const [height, setHeight] = useState(170);
     const [activity, setActivity] = useState("Moderate");
     const [goal, setGoal] = useState("Lose Weight");
-    const [selectedAllergies, setSelectedAllergies] = useState<string[]>(["Dairy", "Shellfish"]);
-    const [diet, setDiet] = useState("Halal");
-    const [selectedCuisines, setSelectedCuisines] = useState<string[]>(["Pakistani", "Indian", "Chinese"]);
+    const [selectedAllergies, setSelectedAllergies] = useState<string[]>([]);
+    const [diet, setDiet] = useState("No Preference");
+    const [selectedCuisines, setSelectedCuisines] = useState<string[]>([]);
     const [showResult, setShowResult] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [calorieResult, setCalorieResult] = useState<ReturnType<typeof calculateDailyCalories> | null>(null);
 
-    const bmi = weight / Math.pow(height / 100, 2);
-    const bmiCategory = bmi < 18.5 ? { label: "Underweight", color: "text-blue-400" } :
-        bmi < 25 ? { label: "Normal", color: "text-primary" } :
-            bmi < 30 ? { label: "Overweight", color: "text-accent" } :
-                { label: "Obese", color: "text-destructive" };
+    // Load user name from auth metadata if available
+    useEffect(() => {
+        const loadUser = async () => {
+            const { data: { user } } = await supabase.auth.getUser();
+            if (user?.user_metadata?.full_name) {
+                setName(user.user_metadata.full_name);
+            }
+        };
+        loadUser();
+    }, [supabase.auth]);
+
+    const bmi = calculateBMI(weight, height);
+    const bmiCategoryLabel = getBMICategory(bmi);
+    const bmiCategory = bmiCategoryLabel === "Underweight" ? { label: bmiCategoryLabel, color: "text-blue-400" } :
+        bmiCategoryLabel === "Normal" ? { label: bmiCategoryLabel, color: "text-primary" } :
+            bmiCategoryLabel === "Overweight" ? { label: bmiCategoryLabel, color: "text-accent" } :
+                { label: bmiCategoryLabel, color: "text-destructive" };
 
     const toggleItem = (arr: string[], item: string, setter: (v: string[]) => void) => {
         if (item === "None") { setter(arr.includes(item) ? [] : [item]); return; }
@@ -91,8 +108,75 @@ export default function Onboarding() {
         setter(filtered.includes(item) ? filtered.filter((a) => a !== item) : [...filtered, item]);
     };
 
+    const saveProfile = async () => {
+        setSaving(true);
+        try {
+            const { data: { user } } = await supabase.auth.getUser();
+            if (!user) {
+                toast.error("Please sign in first");
+                router.push("/Sign-in");
+                return;
+            }
+
+            // Map goal labels to CalorieInput types
+            const goalMap: Record<string, CalorieInput["healthGoal"]> = {
+                "Lose Weight": "Lose Weight",
+                "Maintain": "Maintain Weight",
+                "Gain Muscle": "Gain Muscle",
+            };
+
+            const calorieInput: CalorieInput = {
+                gender: gender as "Male" | "Female",
+                weightKg: weight,
+                heightCm: height,
+                age,
+                activityLevel: activity as CalorieInput["activityLevel"],
+                healthGoal: goalMap[goal] || "Maintain Weight",
+            };
+
+            const result = calculateDailyCalories(calorieInput);
+            setCalorieResult(result);
+
+            const { error } = await supabase.from("profiles").upsert({
+                id: user.id,
+                name: name.trim() || "User",
+                age,
+                gender,
+                weight_kg: weight,
+                height_cm: height,
+                activity_level: activity,
+                health_goal: goal,
+                allergies: selectedAllergies.filter(a => a !== "None"),
+                diet,
+                cuisines: selectedCuisines,
+                daily_calories: result.dailyCalories,
+                daily_protein: result.protein,
+                daily_carbs: result.carbs,
+                daily_fat: result.fat,
+                bmi,
+            });
+
+            if (error) {
+                console.error("Profile save error:", error);
+                toast.error("Failed to save profile. Please try again.");
+                return;
+            }
+
+            setShowResult(true);
+        } catch (err) {
+            console.error("Profile save error:", err);
+            toast.error("Something went wrong. Please try again.");
+        } finally {
+            setSaving(false);
+        }
+    };
+
     const next = () => {
-        if (step === 4) { setShowResult(true); return; }
+        if (step === 0 && !name.trim()) {
+            toast.error("Please enter your name");
+            return;
+        }
+        if (step === 4) { saveProfile(); return; }
         setStep((s) => s + 1);
     };
 
@@ -134,10 +218,11 @@ export default function Onboarding() {
                         {[
                             { label: "Name", value: name },
                             { label: "BMI", value: `${bmi.toFixed(1)} — ${bmiCategory.label}`, cls: bmiCategory.color },
-                            { label: "Daily Target", value: "cal", count: 1800 },
+                            { label: "Daily Target", value: "cal", count: calorieResult?.dailyCalories ?? 2000 },
+                            { label: "Protein", value: `${calorieResult?.protein ?? 0}g` },
                             { label: "Goal", value: goal },
                             { label: "Diet", value: diet },
-                            { label: "Cuisines", value: selectedCuisines.join(", ") }].
+                            { label: "Cuisines", value: selectedCuisines.join(", ") || "None" }].
                             map((row, i) =>
                                 <motion.div key={i} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.4 + i * 0.08 }}
                                     className="flex justify-between items-center py-1.5 border-b border-white/[0.03] last:border-0">
@@ -157,7 +242,7 @@ export default function Onboarding() {
                             <span className="text-xs font-bold text-primary">AI Recommendation</span>
                         </div>
                         <p className="text-sm text-muted-foreground leading-relaxed">
-                            Based on your BMI of {bmi.toFixed(1)} and {goal.toLowerCase()} goal, we'll focus on high-protein, moderate-carb meals at 1,800 cal/day.
+                            Based on your BMI of {bmi.toFixed(1)} and {goal.toLowerCase()} goal, we&apos;ll focus on high-protein meals at {(calorieResult?.dailyCalories ?? 2000).toLocaleString()} cal/day with {calorieResult?.protein ?? 0}g protein.
                         </p>
                     </motion.div>
 
@@ -508,13 +593,16 @@ export default function Onboarding() {
                 <motion.button
                     whileTap={{ scale: 0.97 }}
                     onClick={next}
-                    className="btn-primary flex-1 py-4 text-base font-bold flex items-center justify-center gap-2">
+                    disabled={saving}
+                    className="btn-primary flex-1 py-4 text-base font-bold flex items-center justify-center gap-2 disabled:opacity-60">
 
-                    {step === 4 ?
-                        <><Sparkles size={18} strokeWidth={1.5} /> Finish</> :
-
+                    {saving ? (
+                        <><Loader2 size={18} strokeWidth={1.5} className="animate-spin" /> Saving...</>
+                    ) : step === 4 ? (
+                        <><Sparkles size={18} strokeWidth={1.5} /> Finish</>
+                    ) : (
                         <>Continue <ChevronRight size={18} strokeWidth={1.5} /></>
-                    }
+                    )}
                 </motion.button>
             </div>
         </div>);
