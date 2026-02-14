@@ -14,12 +14,19 @@ import { toast } from "sonner";
 const stagger = { hidden: {}, show: { transition: { staggerChildren: 0.07 } } };
 const fadeUp = { hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: "easeOut" as const } } };
 
+function getBmiCategory(bmi: number): string {
+    if (bmi < 18.5) return "Underweight";
+    if (bmi < 25) return "Normal";
+    if (bmi < 30) return "Overweight";
+    return "Obese";
+}
+
 type ProfileData = {
     name: string;
     age: number;
     gender: string;
-    weight: number;
-    height: number;
+    weight_kg: number;
+    height_cm: number;
     diet: string;
     allergies: string[];
     cuisines: string[];
@@ -30,7 +37,6 @@ type ProfileData = {
     daily_carbs: number;
     daily_fat: number;
     bmi: number;
-    bmi_category: string;
     created_at: string;
 };
 
@@ -89,7 +95,7 @@ export default function Profile() {
     }
 
     const healthStats = [
-        { label: "BMI", value: profile?.bmi?.toFixed(1) || "—", sub: profile?.bmi_category || "—", icon: Activity, color: "text-accent" },
+        { label: "BMI", value: profile?.bmi?.toFixed(1) || "—", sub: profile?.bmi ? getBmiCategory(profile.bmi) : "—", icon: Activity, color: "text-accent" },
         { label: "Daily Target", value: profile?.daily_calories?.toLocaleString() || "—", sub: "calories", icon: Flame, color: "text-primary" },
         { label: "Goal", value: profile?.health_goal || "—", sub: "Health Goal", icon: Target, color: "text-primary" },
         { label: "Activity", value: profile?.activity_level || "—", sub: "Level", icon: Dumbbell, color: "text-teal-400" },
@@ -161,8 +167,8 @@ export default function Profile() {
                             <h3 className="text-sm font-bold text-foreground uppercase tracking-wider flex items-center gap-2"><TrendingUp size={16} strokeWidth={1.5} /> Your Journey</h3>
                             {[
                                 { label: "Total meals logged", value: totalMeals.toString(), icon: UtensilsCrossed },
-                                { label: "Height", value: `${profile?.height || 0} cm`, icon: BarChart3 },
-                                { label: "Weight", value: `${profile?.weight || 0} kg`, icon: Activity },
+                                { label: "Height", value: `${profile?.height_cm || 0} cm`, icon: BarChart3 },
+                                { label: "Weight", value: `${profile?.weight_kg || 0} kg`, icon: Activity },
                                 { label: "Age", value: `${profile?.age || 0} years`, icon: CalendarDays },
                             ].map((s, i) => (
                                 <div key={i} className="flex justify-between items-center py-2 border-b border-white/[0.03] last:border-0">

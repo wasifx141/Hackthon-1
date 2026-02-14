@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS food_store_items (
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   qty TEXT NOT NULL DEFAULT '1',
-  category TEXT NOT NULL CHECK (category IN ('dairy', 'fruits_veg', 'pantry')),
+  category TEXT NOT NULL DEFAULT 'pantry',
   created_at TIMESTAMPTZ DEFAULT now()
 );
 

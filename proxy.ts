@@ -10,7 +10,7 @@ import { createServerClient } from "@supabase/ssr";
 const PUBLIC_ROUTES = ["/", "/Sign-in", "/Sign-up"];
 const AUTH_ROUTES = ["/Sign-in", "/Sign-up"]; // Redirect to dashboard if already logged in
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
     let supabaseResponse = NextResponse.next({ request });
 
     const supabase = createServerClient(
