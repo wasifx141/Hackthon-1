@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Star, Sparkles, X, MessageSquare, Send } from "lucide-react";
+import { Star, Sparkles, X, MessageSquare, Send, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 
 const ratingLabels = ["", "Terrible", "Not Great", "Decent", "Really Good", "Amazing!"];
 
@@ -9,25 +10,50 @@ interface FeedbackModalProps {
   isOpen: boolean;
   onClose: () => void;
   mealName: string;
+  mealId?: string | null;
   mealEmoji?: string;
 }
 
-export default function FeedbackModal({ isOpen, onClose, mealName }: FeedbackModalProps) {
+export default function FeedbackModal({ isOpen, onClose, mealName, mealId }: FeedbackModalProps) {
   const [rating, setRating] = useState(0);
   const [hoveredStar, setHoveredStar] = useState(0);
   const [note, setNote] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const activeRating = hoveredStar || rating;
 
-  const handleSubmit = () => {
-    setSubmitted(true);
-    setTimeout(() => {
-      onClose();
-      setSubmitted(false);
-      setRating(0);
-      setNote("");
-    }, 1800);
+  const handleSubmit = async () => {
+    if (!mealId) {
+      // No meal ID, just show success animation
+      setSubmitted(true);
+      setTimeout(() => { onClose(); setSubmitted(false); setRating(0); setNote(""); }, 1800);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await fetch("/api/meals/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          meal_id: mealId,
+          rating,
+          notes: note || null,
+        }),
+      });
+
+      if (res.ok) {
+        setSubmitted(true);
+        setTimeout(() => { onClose(); setSubmitted(false); setRating(0); setNote(""); }, 1800);
+      } else {
+        toast.error("Failed to save feedback");
+      }
+    } catch {
+      toast.error("Failed to save feedback");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -72,7 +98,7 @@ export default function FeedbackModal({ isOpen, onClose, mealName }: FeedbackMod
                   <Sparkles size={52} className="text-primary mx-auto mb-5" strokeWidth={1.5} />
                 </motion.div>
                 <p className="text-xl font-display font-bold text-foreground">Thanks for your feedback!</p>
-                <p className="text-sm text-muted-foreground mt-2">We'll use this to improve your recommendations</p>
+                <p className="text-sm text-muted-foreground mt-2">We&apos;ll use this to improve your recommendations</p>
               </motion.div>
             ) : (
               <div className="px-6 pb-10 pt-4 space-y-7">
@@ -100,8 +126,8 @@ export default function FeedbackModal({ isOpen, onClose, mealName }: FeedbackMod
                         <Star
                           size={40}
                           className={`transition-all duration-300 ${star <= activeRating
-                              ? "fill-amber-400 text-amber-400"
-                              : "text-white/10"
+                            ? "fill-amber-400 text-amber-400"
+                            : "text-white/10"
                             }`}
                           strokeWidth={1.5}
                         />
@@ -148,10 +174,11 @@ export default function FeedbackModal({ isOpen, onClose, mealName }: FeedbackMod
                 <motion.button
                   whileTap={{ scale: 0.97 }}
                   onClick={handleSubmit}
-                  disabled={rating === 0}
+                  disabled={rating === 0 || saving}
                   className="btn-primary w-full py-4 text-base font-bold flex items-center justify-center gap-2 disabled:opacity-40 disabled:pointer-events-none"
                 >
-                  <Send size={18} strokeWidth={1.5} /> Submit Feedback
+                  {saving ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} strokeWidth={1.5} />}
+                  {saving ? "Saving..." : "Submit Feedback"}
                 </motion.button>
               </div>
             )}
