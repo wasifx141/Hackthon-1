@@ -5,40 +5,14 @@ import { useRouter } from "next/navigation";
 import {
     ChevronLeft, ChevronRight, BrainCircuit, Share2, Target, Trophy,
     AlertTriangle, Flame, Dumbbell, TrendingUp, CalendarDays, CheckCircle2,
-    Droplets, Wheat, Beef, BarChart3, Zap, ArrowUpRight, ArrowDownRight, Loader2
+    Droplets, Wheat, Beef, Apple, BarChart3, Zap, ArrowUpRight, ArrowDownRight,
+    Loader2
 } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
 import { toast } from "sonner";
 
 const stagger = { hidden: {}, show: { transition: { staggerChildren: 0.07 } } };
 const fadeUp = { hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: "easeOut" as const } } };
-
-const macroIcons: Record<string, React.ElementType> = {
-    Protein: Beef,
-    Carbs: Wheat,
-    Fat: Droplets,
-    Fiber: Flame,
-};
-
-interface DayCal { day: string; cal: number; }
-interface MacroAvg { label: string; avg: number; target: number; unit: string; }
-interface Insight { text: string; type: "positive" | "warning" | "tip"; }
-interface DayConsistency { day: string; mealsLogged: number; mealsTarget: number; }
-
-interface WeeklyReport {
-    weekRange: string;
-    grade: string;
-    gradeChange: string;
-    avgCalories: number;
-    targetCalories: number;
-    dailyCals: DayCal[];
-    macros: MacroAvg[];
-    insights: Insight[];
-    consistency: DayConsistency[];
-    totalMealsLogged: number;
-    totalMealsTarget: number;
-    bestStreak: number;
-}
 
 // ── Radial Ring SVG ──
 function RadialRing({ pct, size = 120, stroke = 8, delay = 0, label, value }: {
@@ -99,34 +73,60 @@ function StatCard({ icon: Icon, label, value, sub, trend }: {
     );
 }
 
+// Types
+interface DayCal { day: string; cal: number; }
+interface MacroAvg { label: string; avg: number; target: number; unit: string; }
+interface Insight { text: string; type: "positive" | "warning" | "tip"; }
+interface DayConsistency { day: string; mealsLogged: number; mealsTarget: number; }
+
+interface WeeklyReport {
+    weekRange: string;
+    grade: string;
+    gradeChange: string;
+    avgCalories: number;
+    targetCalories: number;
+    dailyCals: DayCal[];
+    macros: MacroAvg[];
+    insights: Insight[];
+    consistency: DayConsistency[];
+    totalMealsLogged: number;
+    totalMealsTarget: number;
+    bestStreak: number;
+}
+
+const macroIcons: Record<string, React.ElementType> = {
+    Protein: Beef,
+    Carbs: Wheat,
+    Fat: Droplets,
+    Fiber: Apple,
+};
+
 export default function NutrientsReport() {
     const router = useRouter();
     const [weekOffset, setWeekOffset] = useState(0);
-    const [loading, setLoading] = useState(true);
     const [report, setReport] = useState<WeeklyReport | null>(null);
+    const [loading, setLoading] = useState(true);
 
-    const fetchReport = useCallback(async (offset: number) => {
+    const fetchReport = useCallback(async () => {
         setLoading(true);
         try {
-            const res = await fetch(`/api/nutrients-report?offset=${offset}`);
+            const res = await fetch(`/api/nutrients-report?offset=${weekOffset}`);
             if (res.ok) {
                 const data = await res.json();
                 setReport(data);
-            } else {
-                toast.error("Failed to load report");
             }
         } catch {
-            toast.error("Failed to load report");
+            console.error("Failed to fetch report");
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [weekOffset]);
 
-    useEffect(() => { fetchReport(weekOffset); }, [weekOffset, fetchReport]);
+    useEffect(() => { fetchReport(); }, [fetchReport]);
 
-    const maxCal = 2400;
+    const maxCal = report ? Math.max(...report.dailyCals.map(d => d.cal), report.targetCalories + 200) : 2400;
 
-    if (loading || !report) {
+    if (loading) {
         return (
             <AppLayout>
                 <div className="min-h-[60vh] flex items-center justify-center">
@@ -136,9 +136,22 @@ export default function NutrientsReport() {
         );
     }
 
-    const mealsPercent = report.totalMealsTarget > 0
-        ? Math.round((report.totalMealsLogged / report.totalMealsTarget) * 100)
-        : 0;
+    if (!report) {
+        return (
+            <AppLayout>
+                <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4 px-5">
+                    <BarChart3 size={48} className="text-muted-foreground" strokeWidth={1} />
+                    <p className="text-muted-foreground text-sm">Failed to load report</p>
+                    <button onClick={fetchReport} className="btn-primary px-6 py-2.5 text-sm">Retry</button>
+                </div>
+            </AppLayout>
+        );
+    }
+
+    const avgProtein = report.macros.find(m => m.label === "Protein");
+    const avgCarbs = report.macros.find(m => m.label === "Carbs");
+    const avgFat = report.macros.find(m => m.label === "Fat");
+    const mealsPercent = Math.round((report.totalMealsLogged / report.totalMealsTarget) * 100);
 
     return (
         <AppLayout>
@@ -159,14 +172,15 @@ export default function NutrientsReport() {
 
                     {/* Week Selector */}
                     <motion.div variants={fadeUp} className="flex items-center justify-center gap-5">
-                        <button onClick={() => setWeekOffset((p) => p + 1)} className="btn-ghost p-2"><ChevronLeft size={18} /></button>
-                        <span className="text-sm text-muted-foreground font-medium min-w-[180px] text-center">{report.weekRange}</span>
-                        <button onClick={() => setWeekOffset((p) => Math.max(0, p - 1))} disabled={weekOffset === 0} className="btn-ghost p-2 disabled:opacity-30"><ChevronRight size={18} /></button>
+                        <button onClick={() => setWeekOffset(weekOffset + 1)} className="btn-ghost p-2"><ChevronLeft size={18} /></button>
+                        <span className="text-sm text-muted-foreground font-medium min-w-[200px] text-center">{report.weekRange}</span>
+                        <button onClick={() => setWeekOffset(Math.max(0, weekOffset - 1))} disabled={weekOffset === 0} className="btn-ghost p-2 disabled:opacity-30"><ChevronRight size={18} /></button>
                     </motion.div>
 
-                    {/* Score + Radial Rings */}
+                    {/* ── Score + Radial Rings ── */}
                     <motion.div variants={fadeUp} className="glass-card-static p-6 lg:p-8">
                         <div className="flex flex-col items-center gap-6">
+                            {/* Grade */}
                             <div className="text-center space-y-1">
                                 <motion.span
                                     initial={{ scale: 0, opacity: 0 }}
@@ -185,32 +199,35 @@ export default function NutrientsReport() {
                                 )}
                             </div>
 
+                            {/* Rings */}
                             <div className="flex items-center justify-center gap-6 lg:gap-10 flex-wrap">
                                 <RadialRing pct={(report.avgCalories / report.targetCalories) * 100} label="Calories" value={`${report.avgCalories}`} delay={0.3} />
-                                {report.macros.map((m, i) => (
-                                    <RadialRing key={m.label} pct={(m.avg / m.target) * 100} label={m.label} value={`${m.avg}${m.unit}`} delay={0.45 + i * 0.15} />
-                                ))}
+                                {avgProtein && <RadialRing pct={(avgProtein.avg / avgProtein.target) * 100} label="Protein" value={`${avgProtein.avg}g`} delay={0.45} />}
+                                {avgCarbs && <RadialRing pct={(avgCarbs.avg / avgCarbs.target) * 100} label="Carbs" value={`${avgCarbs.avg}g`} delay={0.6} />}
+                                {avgFat && <RadialRing pct={(avgFat.avg / avgFat.target) * 100} label="Fat" value={`${avgFat.avg}g`} delay={0.75} />}
                             </div>
                         </div>
                     </motion.div>
 
-                    {/* Quick Stats */}
+                    {/* ── Quick Stats ── */}
                     <motion.div variants={fadeUp} className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                         <StatCard icon={Flame} label="Avg Calories" value={`${report.avgCalories}`} sub="" />
-                        <StatCard icon={Dumbbell} label="Avg Protein" value={`${report.macros.find(m => m.label === "Protein")?.avg || 0}g`} sub="" />
+                        <StatCard icon={Dumbbell} label="Avg Protein" value={`${avgProtein?.avg || 0}g`} sub="" />
                         <StatCard icon={Zap} label="Best Streak" value={`${report.bestStreak} days`} sub="" />
                         <StatCard icon={Trophy} label="Meals Logged" value={`${report.totalMealsLogged}/${report.totalMealsTarget}`} sub={`${mealsPercent}%`} trend={mealsPercent >= 70 ? "up" : "down"} />
                     </motion.div>
 
-                    {/* Calorie Chart */}
+                    {/* ── Calorie Chart ── */}
                     <motion.div variants={fadeUp} className="glass-card-static p-6 space-y-4">
                         <div className="flex items-center justify-between">
                             <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                                <TrendingUp size={16} className="text-primary" strokeWidth={1.5} /> Daily Calories
+                                <TrendingUp size={16} className="text-primary" strokeWidth={1.5} />
+                                Daily Calories
                             </h3>
                             <span className="text-xs text-muted-foreground font-medium">Target: {report.targetCalories}/day</span>
                         </div>
                         <div className="flex items-end gap-2 h-40 relative pt-6">
+                            {/* Target line */}
                             <div className="absolute left-0 right-0 border-t border-dashed border-primary/25"
                                 style={{ bottom: `${(report.targetCalories / maxCal) * 100}%` }}>
                                 <span className="text-[10px] text-primary/60 absolute -top-3.5 right-0">{report.targetCalories}</span>
@@ -222,11 +239,11 @@ export default function NutrientsReport() {
                                         <motion.div
                                             className={`w-full rounded-xl ${over
                                                 ? "bg-gradient-to-t from-accent/60 to-accent"
-                                                : d.cal > 0 ? "bg-gradient-to-t from-primary/50 to-primary" : "bg-white/[0.03]"}`}
+                                                : "bg-gradient-to-t from-primary/50 to-primary"}`}
                                             initial={{ height: 0 }}
-                                            animate={{ height: d.cal > 0 ? `${(d.cal / maxCal) * 150}px` : "6px" }}
+                                            animate={{ height: `${d.cal > 0 ? (d.cal / maxCal) * 150 : 4}px` }}
                                             transition={{ duration: 0.7, delay: 0.3 + i * 0.08, ease: "easeOut" }}
-                                            style={{ minHeight: 6 }}
+                                            style={{ minHeight: 4 }}
                                         />
                                         <span className="text-[11px] text-muted-foreground font-medium">{d.day}</span>
                                     </motion.div>
@@ -235,15 +252,16 @@ export default function NutrientsReport() {
                         </div>
                     </motion.div>
 
-                    {/* Macro Breakdown */}
+                    {/* ── Macro Breakdown ── */}
                     <motion.div variants={fadeUp} className="glass-card-static p-6 space-y-5">
                         <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                            <Dumbbell size={16} className="text-primary" strokeWidth={1.5} /> Macro Breakdown
+                            <Dumbbell size={16} className="text-primary" strokeWidth={1.5} />
+                            Macro Breakdown
                         </h3>
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                             {report.macros.map((m, i) => {
                                 const pct = m.target > 0 ? Math.round((m.avg / m.target) * 100) : 0;
-                                const Icon = macroIcons[m.label] || Dumbbell;
+                                const Icon = macroIcons[m.label] || Droplets;
                                 return (
                                     <div key={i} className="flex items-center gap-4 p-3 rounded-2xl" style={{ background: "rgba(255,255,255,0.02)" }}>
                                         <div className="icon-box-sm shrink-0">
@@ -270,39 +288,36 @@ export default function NutrientsReport() {
                         </div>
                     </motion.div>
 
-                    {/* Consistency Grid */}
+                    {/* ── Consistency Grid ── */}
                     <motion.div variants={fadeUp} className="glass-card-static p-6 space-y-4">
                         <div className="flex items-center justify-between">
                             <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                                <CalendarDays size={16} className="text-primary" strokeWidth={1.5} /> Meal Consistency
+                                <CalendarDays size={16} className="text-primary" strokeWidth={1.5} />
+                                Meal Consistency
                             </h3>
                             <span className="chip text-xs py-1.5 px-3 chip-selected">
                                 {report.totalMealsLogged}/{report.totalMealsTarget} · {mealsPercent}%
                             </span>
                         </div>
                         <div className="grid grid-cols-7 gap-2.5">
-                            {report.consistency.map((c, i) => {
-                                const done = c.mealsLogged;
-                                const total = c.mealsTarget;
-                                return (
-                                    <div key={i} className="text-center space-y-2">
-                                        <p className="text-[11px] text-muted-foreground font-medium">{c.day}</p>
-                                        <motion.div
-                                            initial={{ scale: 0 }}
-                                            animate={{ scale: 1 }}
-                                            transition={{ delay: 0.4 + i * 0.06 }}
-                                            className={`aspect-square rounded-xl flex items-center justify-center text-xs font-bold ${done >= total
+                            {report.consistency.map((d, i) => (
+                                <div key={i} className="text-center space-y-2">
+                                    <p className="text-[11px] text-muted-foreground font-medium">{d.day}</p>
+                                    <motion.div
+                                        initial={{ scale: 0 }}
+                                        animate={{ scale: 1 }}
+                                        transition={{ delay: 0.4 + i * 0.06 }}
+                                        className={`aspect-square rounded-xl flex items-center justify-center text-xs font-bold ${d.mealsLogged >= d.mealsTarget
                                                 ? "bg-primary/20 text-primary border border-primary/20"
-                                                : done > 0
+                                                : d.mealsLogged > 0
                                                     ? "bg-accent/10 text-accent border border-accent/15"
-                                                    : "bg-white/[0.03] text-muted-foreground border border-white/[0.05]"
-                                                }`}
-                                        >
-                                            {done}/{total}
-                                        </motion.div>
-                                    </div>
-                                );
-                            })}
+                                                    : "bg-white/5 text-muted-foreground border border-border"
+                                            }`}
+                                    >
+                                        {d.mealsLogged}/{d.mealsTarget}
+                                    </motion.div>
+                                </div>
+                            ))}
                         </div>
                         {report.bestStreak > 0 && (
                             <p className="text-sm text-primary font-semibold flex items-center gap-1.5 pt-1">
@@ -311,7 +326,7 @@ export default function NutrientsReport() {
                         )}
                     </motion.div>
 
-                    {/* AI Insights */}
+                    {/* ── AI Insights ── */}
                     <motion.div variants={fadeUp} className="glass-card-static p-6 space-y-4">
                         <div className="flex items-center gap-2.5">
                             <div className="icon-box-sm" style={{ background: "rgba(16,185,129,0.1)", borderColor: "rgba(16,185,129,0.2)" }}>
@@ -338,11 +353,12 @@ export default function NutrientsReport() {
                         </div>
                     </motion.div>
 
-                    {/* Actions */}
+                    {/* ── Actions ── */}
                     <motion.div variants={fadeUp} className="flex gap-3">
                         <motion.button whileTap={{ scale: 0.97 }}
                             onClick={() => {
-                                const text = `Weekly Report: ${report.weekRange}\nGrade: ${report.grade}\nAvg Calories: ${report.avgCalories}/day\n${report.macros.map(m => `${m.label}: ${m.avg}${m.unit}`).join(" | ")}\nMeals Logged: ${report.totalMealsLogged}/${report.totalMealsTarget} (${mealsPercent}%)`;
+                                if (!report) return;
+                                const text = `Weekly Report: ${report.weekRange}\nGrade: ${report.grade}\nAvg Calories: ${report.avgCalories}/day\nProtein: ${avgProtein?.avg || 0}g | Carbs: ${avgCarbs?.avg || 0}g | Fat: ${avgFat?.avg || 0}g\nMeals Logged: ${report.totalMealsLogged}/${report.totalMealsTarget} (${mealsPercent}%)`;
                                 navigator.clipboard.writeText(text);
                                 toast.success("Report copied!");
                             }}

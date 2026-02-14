@@ -5,11 +5,13 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
     Camera, Warehouse, Flame, CalendarDays, Plus, Star, BrainCircuit, ChevronRight,
-    UtensilsCrossed, ScanLine, Clock, Sparkles, Dumbbell, Droplets, MessageSquare, Loader2
+    UtensilsCrossed, ScanLine, Clock, Sparkles, Dumbbell, Droplets, MessageSquare, Loader2,
+    CheckCircle2
 } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
 import FeedbackModal from "@/components/FeedbackModal";
 import { createClient } from "@/lib/supabase/client";
+import { toast } from "sonner";
 
 const stagger = { hidden: {}, show: { transition: { staggerChildren: 0.08 } } };
 const fadeUp = {
@@ -149,11 +151,12 @@ export default function Dashboard() {
 
     useEffect(() => { fetchData(); }, [fetchData]);
 
-    // Compute real totals from meals
-    const consumed = meals.reduce((sum, m) => sum + (m.calories || 0), 0);
-    const proteinConsumed = Math.round(meals.reduce((sum, m) => sum + (m.protein || 0), 0));
-    const carbsConsumed = Math.round(meals.reduce((sum, m) => sum + (m.carbs || 0), 0));
-    const fatConsumed = Math.round(meals.reduce((sum, m) => sum + (m.fat || 0), 0));
+    // Only count EATEN and REVIEWED meals for calorie/macro totals (not planned)
+    const eatenMeals = meals.filter(m => m.status === "eaten" || m.status === "reviewed");
+    const consumed = eatenMeals.reduce((sum, m) => sum + (m.calories || 0), 0);
+    const proteinConsumed = Math.round(eatenMeals.reduce((sum, m) => sum + (m.protein || 0), 0));
+    const carbsConsumed = Math.round(eatenMeals.reduce((sum, m) => sum + (m.carbs || 0), 0));
+    const fatConsumed = Math.round(eatenMeals.reduce((sum, m) => sum + (m.fat || 0), 0));
 
     const dailyCal = profile?.daily_calories || 2000;
     const remaining = Math.max(dailyCal - consumed, 0);
@@ -162,6 +165,24 @@ export default function Dashboard() {
         setFeedbackMeal(name);
         setFeedbackMealId(id);
         setFeedbackOpen(true);
+    };
+
+    const handleMarkEaten = async (mealId: string, mealName: string) => {
+        try {
+            const res = await fetch("/api/meals", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: mealId, status: "eaten" }),
+            });
+            if (res.ok) {
+                toast.success(`${mealName} marked as eaten!`);
+                await fetchData();
+                // Open feedback after a short delay
+                setTimeout(() => openFeedback(mealName, mealId), 600);
+            }
+        } catch {
+            toast.error("Failed to update meal");
+        }
     };
 
     if (loading) {
@@ -241,38 +262,55 @@ export default function Dashboard() {
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 {meals.map((m, i) => {
                                     const time = new Date(m.logged_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+                                    const isPlanned = m.status === "planned";
+                                    const isEaten = m.status === "eaten";
+                                    const hasReview = m.status === "reviewed";
                                     return (
                                         <motion.div
                                             key={m.id}
                                             initial={{ opacity: 0, y: 12 }}
                                             animate={{ opacity: 1, y: 0 }}
                                             transition={{ delay: 0.2 + i * 0.08, duration: 0.4 }}
-                                            className="glass-card flex items-center gap-4 py-4 px-5"
+                                            className={`glass-card py-4 px-5 ${isPlanned ? "border-dashed border-border/50" : ""}`}
                                         >
-                                            <div className="icon-box-sm">
-                                                <UtensilsCrossed size={20} className="text-primary" strokeWidth={1.5} />
-                                            </div>
-                                            <div className="flex-1 min-w-0">
-                                                <p className="text-sm font-semibold text-foreground truncate">{m.name}</p>
-                                                <p className="text-xs text-muted-foreground mt-0.5">
-                                                    {time} · {m.calories} cal · {m.protein}g protein
-                                                </p>
-                                            </div>
-                                            {m.status === "cooked" ? (
-                                                <div className="flex gap-0.5">
-                                                    {Array.from({ length: 5 }).map((_, j) => (
-                                                        <Star key={j} size={12} className="fill-amber-400 text-amber-400" />
-                                                    ))}
+                                            <div className="flex items-center gap-4">
+                                                <div className={`icon-box-sm ${isPlanned ? "opacity-50" : ""}`}>
+                                                    <UtensilsCrossed size={20} className="text-primary" strokeWidth={1.5} />
                                                 </div>
-                                            ) : (
-                                                <motion.button
-                                                    whileTap={{ scale: 0.9 }}
-                                                    onClick={() => openFeedback(m.name, m.id)}
-                                                    className="chip text-xs py-2 px-3 flex items-center gap-1"
-                                                >
-                                                    <MessageSquare size={12} /> Feedback
-                                                </motion.button>
-                                            )}
+                                                <div className="flex-1 min-w-0">
+                                                    <p className="text-sm font-semibold text-foreground truncate">{m.name}</p>
+                                                    <p className="text-xs text-muted-foreground mt-0.5">
+                                                        {time} · {m.calories} cal · {m.protein}g protein
+                                                        {isPlanned && " · Planned"}
+                                                    </p>
+                                                </div>
+                                                {/* Action buttons based on status */}
+                                                {isPlanned && (
+                                                    <motion.button
+                                                        whileTap={{ scale: 0.9 }}
+                                                        onClick={() => handleMarkEaten(m.id, m.name)}
+                                                        className="flex items-center gap-1.5 text-xs font-bold py-2 px-3.5 rounded-full bg-primary/15 border border-primary/25 text-primary hover:bg-primary/25 transition-colors"
+                                                    >
+                                                        <CheckCircle2 size={14} strokeWidth={2} /> Ate It
+                                                    </motion.button>
+                                                )}
+                                                {isEaten && (
+                                                    <motion.button
+                                                        whileTap={{ scale: 0.9 }}
+                                                        onClick={() => openFeedback(m.name, m.id)}
+                                                        className="chip text-xs py-2 px-3 flex items-center gap-1"
+                                                    >
+                                                        <MessageSquare size={12} /> Feedback
+                                                    </motion.button>
+                                                )}
+                                                {hasReview && (
+                                                    <div className="flex gap-0.5">
+                                                        {Array.from({ length: 5 }).map((_, j) => (
+                                                            <Star key={j} size={12} className="fill-amber-400 text-amber-400" />
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
                                         </motion.div>
                                     );
                                 })}

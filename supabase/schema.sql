@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS meals (
   recipe_data JSONB,
   image_url TEXT,
   logged_at TIMESTAMPTZ DEFAULT now(),
-  status TEXT DEFAULT 'logged'
+  status TEXT DEFAULT 'planned'
 );
 
 -- ── Meal Feedback ──

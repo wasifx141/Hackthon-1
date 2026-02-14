@@ -1,16 +1,17 @@
 import OpenAI from "openai";
 
 // ──────────────────────────────────────────────
-// AI Provider Abstraction
-// Currently: DeepSeek for text, DeepSeek for vision (with robust prompts)
-// Swap to GPT by changing OPENAI_BASE_URL and model names
+// AI Provider — OpenAI GPT-4o-mini
+// Supports both text generation AND vision (image analysis)
 // ──────────────────────────────────────────────
 
-// DeepSeek uses OpenAI-compatible API
-const deepseek = new OpenAI({
+const openai = new OpenAI({
     apiKey: process.env.OPENAI_API_KEY!,
-    baseURL: "https://api.deepseek.com",
+    // No baseURL needed — defaults to https://api.openai.com/v1
 });
+
+const TEXT_MODEL = "gpt-4o-mini";
+const VISION_MODEL = "gpt-4o-mini"; // gpt-4o-mini supports vision natively
 
 // Text generation (recipes, meal plans, insights)
 export async function chatCompletion(
@@ -18,8 +19,8 @@ export async function chatCompletion(
     userPrompt: string,
     options?: { temperature?: number; maxTokens?: number }
 ): Promise<string> {
-    const response = await deepseek.chat.completions.create({
-        model: "deepseek-chat",  // Swap to "gpt-4o-mini" when switching to OpenAI
+    const response = await openai.chat.completions.create({
+        model: TEXT_MODEL,
         messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
@@ -31,16 +32,15 @@ export async function chatCompletion(
     return response.choices[0]?.message?.content ?? "";
 }
 
-// Vision analysis (food recognition, OCR)
-// DeepSeek vision needs very explicit prompts for food recognition
+// Vision analysis — GPT-4o-mini supports images natively!
 export async function visionAnalysis(
     systemPrompt: string,
     userPrompt: string,
     imageUrl: string,
     options?: { temperature?: number; maxTokens?: number }
 ): Promise<string> {
-    const response = await deepseek.chat.completions.create({
-        model: "deepseek-chat",  // Swap to "gpt-4o-mini" for better vision
+    const response = await openai.chat.completions.create({
+        model: VISION_MODEL,
         messages: [
             { role: "system", content: systemPrompt },
             {
@@ -63,7 +63,6 @@ export async function visionAnalysis(
 
 // Parse JSON from LLM response (handles markdown code blocks)
 export function parseJsonResponse<T>(raw: string): T {
-    // Strip markdown code fences if present
     let cleaned = raw.trim();
     if (cleaned.startsWith("```json")) {
         cleaned = cleaned.slice(7);

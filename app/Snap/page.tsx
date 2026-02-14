@@ -124,14 +124,12 @@ export default function Snap() {
                     fiber: result.fiber,
                     source: "snap",
                     image_url: result.imageUrl || null,
+                    status: "planned",
                 }),
             });
 
             if (res.ok) {
-                const meal = await res.json();
-                setSavedMealId(meal.id);
-                toast.success("Meal logged!");
-                setTimeout(() => setShowFeedback(true), 800);
+                toast.success("Meal saved! Mark it as eaten from your Dashboard.");
             } else {
                 toast.error("Failed to log meal");
                 setAdded(false);
