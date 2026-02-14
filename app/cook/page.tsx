@@ -1,15 +1,21 @@
 "use client";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 import {
-    ChevronLeft, Sparkles, ChefHat, Plus, X, Clock, Flame, Dumbbell,
-    UtensilsCrossed, ShoppingCart, Check, RefreshCw, Loader2, Lightbulb,
-    CookingPot, ArrowRight
+    ChevronLeft, Plus, X, UtensilsCrossed, Flame, Dumbbell,
+    Sparkles, Wheat, Timer, BarChart3, ListOrdered,
+    RefreshCw, ShoppingCart, Check, Zap, Heart, Salad,
+    BrainCircuit, PackagePlus, ArrowRight, ScanSearch, Loader2
 } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
-import FeedbackModal from "@/components/FeedbackModal";
 import { toast } from "sonner";
+
+const stagger = { hidden: {}, show: { transition: { staggerChildren: 0.08 } } };
+const fadeUp = {
+    hidden: { opacity: 0, y: 24 },
+    show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: "easeOut" as const } },
+};
 
 type CookMode = null | "ingredients" | "ai";
 type Phase = "input" | "searching" | "result";
@@ -38,73 +44,86 @@ interface Recipe {
 }
 
 const searchingMessages = [
-    "Analyzing your ingredients...",
-    "Checking your preferences...",
-    "Crafting the perfect recipe...",
-    "Almost done..."
+    "Scanning your ingredients...",
+    "Matching flavor profiles...",
+    "Finding the perfect recipe...",
+    "Optimizing nutrition balance...",
+    "Preparing your meal plan...",
 ];
 
-const mealTypes = ["Any", "Breakfast", "Lunch", "Dinner", "Snack"];
+const mealPreferences = [
+    { label: "Spicy", icon: Flame },
+    { label: "Healthy", icon: Heart },
+    { label: "Quick", icon: Zap },
+    { label: "High Protein", icon: Dumbbell },
+];
 
-const stagger = { hidden: {}, show: { transition: { staggerChildren: 0.06 } } };
-const fadeUp = {
-    hidden: { opacity: 0, y: 16 },
-    show: { opacity: 1, y: 0, transition: { duration: 0.45, ease: "easeOut" as const } },
-};
+const mealTypes = ["Breakfast", "Lunch", "Dinner", "Snack"];
 
 export default function Cook() {
     const router = useRouter();
     const [mode, setMode] = useState<CookMode>(null);
     const [phase, setPhase] = useState<Phase>("input");
+    const [selectedPrefs, setSelectedPrefs] = useState<string[]>([]);
     const [ingredients, setIngredients] = useState<string[]>([]);
     const [inputVal, setInputVal] = useState("");
-    const [mealType, setMealType] = useState("Any");
+    const [prefInput, setPrefInput] = useState("");
+    const [searchMsgIdx, setSearchMsgIdx] = useState(0);
+    const [selectedMealType, setSelectedMealType] = useState<string>("Lunch");
     const [recipe, setRecipe] = useState<Recipe | null>(null);
-    const [msgIdx, setMsgIdx] = useState(0);
-    const [feedbackOpen, setFeedbackOpen] = useState(false);
-    const [savedMealId, setSavedMealId] = useState<string | null>(null);
-    const inputRef = useRef<HTMLInputElement>(null);
+    const [cooked, setCooked] = useState(false);
 
-    // Searching animation
+    // Searching message animation
     useEffect(() => {
         if (phase !== "searching") return;
         const interval = setInterval(() => {
-            setMsgIdx((prev) => (prev + 1) % searchingMessages.length);
-        }, 2200);
+            setSearchMsgIdx((prev) => (prev + 1) % searchingMessages.length);
+        }, 1200);
         return () => clearInterval(interval);
     }, [phase]);
 
     const addIngredient = () => {
-        const trimmed = inputVal.trim();
-        if (trimmed && !ingredients.includes(trimmed)) {
-            setIngredients((prev) => [...prev, trimmed]);
+        const val = inputVal.trim();
+        if (val && !ingredients.includes(val)) {
+            setIngredients((prev) => [...prev, val]);
             setInputVal("");
-            inputRef.current?.focus();
         }
     };
 
-    const removeIngredient = (item: string) => {
-        setIngredients((prev) => prev.filter((i) => i !== item));
+    const removeIngredient = (ing: string) =>
+        setIngredients((prev) => prev.filter((i) => i !== ing));
+
+    const togglePref = (label: string) =>
+        setSelectedPrefs((prev) =>
+            prev.includes(label) ? prev.filter((p) => p !== label) : [...prev, label]
+        );
+
+    const addCustomPref = () => {
+        const val = prefInput.trim();
+        if (val && !selectedPrefs.includes(val)) {
+            setSelectedPrefs((prev) => [...prev, val]);
+            setPrefInput("");
+        }
     };
 
     const handleGenerate = async (excludePrevious = false) => {
         setPhase("searching");
-        setMsgIdx(0);
+        setSearchMsgIdx(0);
+
         try {
             const res = await fetch("/api/cook/generate", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     ingredients: mode === "ingredients" ? ingredients : [],
-                    mealType: mealType === "Any" ? null : mealType,
+                    mealType: selectedMealType,
                     mode: mode || "ai",
                     excludePrevious,
+                    preferences: selectedPrefs,
                 }),
             });
 
-            if (!res.ok) {
-                throw new Error("Failed to generate recipe");
-            }
+            if (!res.ok) throw new Error("Failed to generate recipe");
 
             const data = await res.json();
             setRecipe(data);
@@ -115,8 +134,18 @@ export default function Cook() {
         }
     };
 
+    const handleReset = () => {
+        setPhase("input");
+        setRecipe(null);
+        setIngredients([]);
+        setInputVal("");
+        setPrefInput("");
+        setSelectedPrefs([]);
+        setSearchMsgIdx(0);
+    };
+
     const handleCookIt = async () => {
-        if (!recipe) return;
+        if (!recipe || cooked) return;
         try {
             const res = await fetch("/api/meals", {
                 method: "POST",
@@ -128,284 +157,488 @@ export default function Cook() {
                     carbs: recipe.carbs,
                     fat: recipe.fat,
                     fiber: recipe.fiber,
-                    meal_type: mealType === "Any" ? "Lunch" : mealType,
+                    meal_type: selectedMealType,
                     source: "cook",
                     recipe_data: recipe,
+                    status: "planned",
                 }),
             });
-
             if (res.ok) {
-                const meal = await res.json();
-                setSavedMealId(meal.id);
-                toast.success("Meal logged! How was it?");
-                setFeedbackOpen(true);
+                setCooked(true);
+                toast.success("Meal saved! Mark it as eaten from your Dashboard.");
             }
         } catch {
-            toast.error("Failed to log meal");
+            toast.error("Failed to save meal");
         }
     };
 
-    // ── Mode Selection ──
-    if (mode === null) {
-        return (
-            <AppLayout>
-                <div className="px-5 py-6 lg:px-12 lg:py-10 max-w-3xl mx-auto">
-                    <motion.div variants={stagger} initial="hidden" animate="show" className="space-y-8">
-                        <motion.div variants={fadeUp} className="flex items-center gap-3">
-                            <button onClick={() => router.push("/dashboard")} className="btn-ghost p-2"><ChevronLeft size={22} /></button>
-                            <div>
-                                <h1 className="text-2xl lg:text-3xl font-display font-bold text-foreground flex items-center gap-2">
-                                    <div className="icon-box-sm"><ChefHat size={20} className="text-primary" strokeWidth={1.5} /></div>
-                                    Cook
-                                </h1>
-                                <p className="text-muted-foreground text-sm mt-1 ml-[52px]">What are you cooking today?</p>
-                            </div>
-                        </motion.div>
+    const handleSelectMode = (m: CookMode) => {
+        setMode(m);
+        setPhase("input");
+        if (m === "ai") {
+            handleGenerate();
+        }
+    };
 
-                        <motion.button variants={fadeUp} whileTap={{ scale: 0.98 }}
-                            onClick={() => setMode("ingredients")}
-                            className="glass-card-static w-full p-6 lg:p-8 text-left space-y-3 group hover:border-primary/20 transition-all">
-                            <div className="icon-box" style={{ background: "rgba(16,185,129,0.1)", borderColor: "rgba(16,185,129,0.2)" }}>
-                                <UtensilsCrossed size={24} className="text-primary" strokeWidth={1.5} />
-                            </div>
-                            <h3 className="text-lg font-bold text-foreground">I have ingredients</h3>
-                            <p className="text-sm text-muted-foreground">Tell us what you have and we&apos;ll find the perfect recipe</p>
-                        </motion.button>
+    const handleBack = () => {
+        if (phase === "result") {
+            handleReset();
+        } else if (mode) {
+            setMode(null);
+            setPhase("input");
+            setIngredients([]);
+            setSelectedPrefs([]);
+        } else {
+            router.push("/dashboard");
+        }
+    };
 
-                        <motion.button variants={fadeUp} whileTap={{ scale: 0.98 }}
-                            onClick={() => setMode("ai")}
-                            className="glass-card-static w-full p-6 lg:p-8 text-left space-y-3 group hover:border-primary/20 transition-all">
-                            <div className="icon-box" style={{ background: "rgba(16,185,129,0.1)", borderColor: "rgba(16,185,129,0.2)" }}>
-                                <Sparkles size={24} className="text-primary" strokeWidth={1.5} />
-                            </div>
-                            <h3 className="text-lg font-bold text-foreground">Let AI decide</h3>
-                            <p className="text-sm text-muted-foreground">We&apos;ll pick from your food store and suggest the best meal</p>
-                        </motion.button>
-                    </motion.div>
-                </div>
-            </AppLayout>
-        );
-    }
-
-    // ── Searching Phase ──
-    if (phase === "searching") {
-        return (
-            <AppLayout>
-                <div className="px-5 py-6 lg:px-12 lg:py-10 max-w-3xl mx-auto flex items-center justify-center min-h-[60vh]">
-                    <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="text-center space-y-8">
-                        <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 3, ease: "linear" }}>
-                            <div className="icon-box-lg mx-auto" style={{ background: "rgba(16,185,129,0.12)", borderColor: "rgba(16,185,129,0.25)" }}>
-                                <CookingPot size={32} className="text-primary" strokeWidth={1.5} />
-                            </div>
-                        </motion.div>
-                        <AnimatePresence mode="wait">
-                            <motion.p key={msgIdx} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}
-                                className="text-lg font-medium text-muted-foreground">
-                                {searchingMessages[msgIdx]}
-                            </motion.p>
-                        </AnimatePresence>
-                    </motion.div>
-                </div>
-            </AppLayout>
-        );
-    }
-
-    // ── Result Phase ──
-    if (phase === "result" && recipe) {
-        return (
-            <AppLayout>
-                <div className="px-5 py-6 lg:px-12 lg:py-10 max-w-3xl mx-auto">
-                    <motion.div variants={stagger} initial="hidden" animate="show" className="space-y-6">
-                        {/* Header */}
-                        <motion.div variants={fadeUp} className="flex items-center gap-3">
-                            <button onClick={() => { setPhase("input"); setRecipe(null); }} className="btn-ghost p-2"><ChevronLeft size={22} /></button>
-                            <div className="flex-1 min-w-0">
-                                <h1 className="text-2xl lg:text-3xl font-display font-bold text-foreground truncate">
-                                    {recipe.emoji} {recipe.name}
-                                </h1>
-                                <p className="text-sm text-muted-foreground mt-1">{recipe.description}</p>
-                            </div>
-                        </motion.div>
-
-                        {/* Stats */}
-                        <motion.div variants={fadeUp} className="grid grid-cols-4 gap-2.5">
-                            {[
-                                { label: "Calories", value: `${recipe.calories}`, icon: Flame },
-                                { label: "Protein", value: `${recipe.protein}g`, icon: Dumbbell },
-                                { label: "Time", value: recipe.time, icon: Clock },
-                                { label: "Level", value: recipe.complexity, icon: ChefHat },
-                            ].map((s, i) => (
-                                <div key={i} className="glass-card text-center p-3 space-y-1">
-                                    <s.icon size={18} className="text-primary mx-auto" strokeWidth={1.5} />
-                                    <p className="text-lg font-bold text-foreground stat-number">{s.value}</p>
-                                    <p className="text-[11px] text-muted-foreground">{s.label}</p>
-                                </div>
-                            ))}
-                        </motion.div>
-
-                        {/* Ingredients */}
-                        <motion.div variants={fadeUp} className="glass-card-static p-5 space-y-4">
-                            <h3 className="text-sm font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
-                                <ShoppingCart size={16} className="text-primary" strokeWidth={1.5} /> Ingredients
-                            </h3>
-                            <div className="space-y-2.5">
-                                {recipe.ingredients.map((ing, i) => (
-                                    <div key={i} className="flex items-center gap-3 py-1.5">
-                                        <div className={`w-2 h-2 rounded-full ${ing.available ? "bg-primary" : "bg-accent"}`} />
-                                        <span className="text-sm text-foreground flex-1">{ing.name}</span>
-                                        <span className="text-xs text-muted-foreground">{ing.amount}</span>
-                                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${ing.available
-                                                ? "bg-primary/15 text-primary"
-                                                : "bg-accent/15 text-accent"
-                                            }`}>
-                                            {ing.available ? "✓ Have" : "Buy"}
-                                        </span>
-                                    </div>
-                                ))}
-                            </div>
-                        </motion.div>
-
-                        {/* Steps */}
-                        <motion.div variants={fadeUp} className="glass-card-static p-5 space-y-4">
-                            <h3 className="text-sm font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
-                                <CookingPot size={16} className="text-primary" strokeWidth={1.5} /> Steps
-                            </h3>
-                            <div className="space-y-4">
-                                {recipe.steps.map((step, i) => (
-                                    <div key={i} className="flex gap-3">
-                                        <div className="w-7 h-7 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center shrink-0 mt-0.5">
-                                            <span className="text-xs font-bold text-primary">{i + 1}</span>
-                                        </div>
-                                        <p className="text-sm text-muted-foreground leading-relaxed">{step}</p>
-                                    </div>
-                                ))}
-                            </div>
-                        </motion.div>
-
-                        {/* Tips */}
-                        {recipe.tips && (
-                            <motion.div variants={fadeUp} className="glass-card-static p-4 space-y-2"
-                                style={{ background: "rgba(16,185,129,0.03)" }}>
-                                <div className="flex items-center gap-2">
-                                    <Lightbulb size={16} className="text-primary" strokeWidth={1.5} />
-                                    <span className="text-xs font-bold text-primary">Pro Tip</span>
-                                </div>
-                                <p className="text-sm text-muted-foreground leading-relaxed">{recipe.tips}</p>
-                            </motion.div>
-                        )}
-
-                        {/* Actions */}
-                        <motion.div variants={fadeUp} className="flex gap-3">
-                            <motion.button whileTap={{ scale: 0.97 }}
-                                onClick={() => handleGenerate(true)}
-                                className="btn-secondary flex-1 py-3.5 text-sm font-medium flex items-center justify-center gap-2">
-                                <RefreshCw size={18} strokeWidth={1.5} /> New Recipe
-                            </motion.button>
-                            <motion.button whileTap={{ scale: 0.97 }}
-                                onClick={handleCookIt}
-                                className="btn-primary flex-1 py-3.5 text-sm font-bold flex items-center justify-center gap-2">
-                                <ChefHat size={18} strokeWidth={1.5} /> I&apos;m Cooking It!
-                            </motion.button>
-                        </motion.div>
-                    </motion.div>
-                </div>
-
-                <FeedbackModal
-                    isOpen={feedbackOpen}
-                    onClose={() => setFeedbackOpen(false)}
-                    mealName={recipe.name}
-                    mealId={savedMealId}
-                />
-            </AppLayout>
-        );
-    }
-
-    // ── Input Phase ──
     return (
         <AppLayout>
             <div className="px-5 py-6 lg:px-12 lg:py-10 max-w-3xl mx-auto">
-                <motion.div variants={stagger} initial="hidden" animate="show" className="space-y-6">
+                <motion.div variants={stagger} initial="hidden" animate="show" className="space-y-7">
+                    {/* Header */}
                     <motion.div variants={fadeUp} className="flex items-center gap-3">
-                        <button onClick={() => setMode(null)} className="btn-ghost p-2"><ChevronLeft size={22} /></button>
-                        <div>
-                            <h1 className="text-2xl font-display font-bold text-foreground">
-                                {mode === "ingredients" ? "Your Ingredients" : "AI-Powered Recipe"}
+                        <button onClick={handleBack} className="btn-ghost p-2">
+                            <ChevronLeft size={22} />
+                        </button>
+                        <div className="flex-1">
+                            <h1 className="text-2xl lg:text-3xl font-display font-bold text-foreground flex items-center gap-3">
+                                <div className="icon-box-sm">
+                                    <Salad size={20} className="text-primary" strokeWidth={1.5} />
+                                </div>
+                                Cook
                             </h1>
-                            <p className="text-muted-foreground text-sm mt-1">
-                                {mode === "ingredients" ? "Add what you have, we'll find the recipe" : "We'll pick from your food store"}
-                            </p>
+                            <p className="text-muted-foreground text-sm mt-1 ml-[52px]">Create your perfect meal</p>
                         </div>
                     </motion.div>
 
-                    {/* Meal Type */}
-                    <motion.div variants={fadeUp} className="space-y-2">
-                        <label className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Meal Type</label>
-                        <div className="flex gap-2 flex-wrap">
-                            {mealTypes.map((t) => (
-                                <motion.button key={t} whileTap={{ scale: 0.95 }} onClick={() => setMealType(t)}
-                                    className={`chip text-sm py-2 px-4 ${mealType === t ? "chip-selected" : ""}`}>
-                                    {t}
+                    <AnimatePresence mode="wait">
+                        {/* ─── Mode Selection ─── */}
+                        {!mode && (
+                            <motion.div
+                                key="mode-select"
+                                initial={{ opacity: 0, y: 24 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -20 }}
+                                transition={{ duration: 0.5, ease: "easeOut" }}
+                                className="space-y-5"
+                            >
+                                <p className="text-muted-foreground text-sm font-medium">Choose how you&apos;d like to start</p>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                                    {/* Option 1: Select Ingredients */}
+                                    <motion.button
+                                        whileHover={{ scale: 1.02, y: -4 }}
+                                        whileTap={{ scale: 0.97 }}
+                                        onClick={() => handleSelectMode("ingredients")}
+                                        className="glass-card text-left p-7 space-y-5 group relative"
+                                    >
+                                        <div className="absolute top-0 right-0 w-32 h-32 bg-primary/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 group-hover:bg-primary/10 transition-all duration-500" />
+                                        <div className="icon-box-lg">
+                                            <PackagePlus size={26} className="text-primary" strokeWidth={1.5} />
+                                        </div>
+                                        <div className="space-y-2">
+                                            <p className="text-lg font-bold text-foreground">Select Ingredients</p>
+                                            <p className="text-sm text-muted-foreground leading-relaxed">
+                                                Enter your ingredients & meal preference — get a personalized AI recipe
+                                            </p>
+                                        </div>
+                                        <div className="flex items-center gap-1.5 text-primary text-sm font-semibold">
+                                            Get Started <ArrowRight size={14} strokeWidth={2} />
+                                        </div>
+                                    </motion.button>
+
+                                    {/* Option 2: AI Decide */}
+                                    <motion.button
+                                        whileHover={{ scale: 1.02, y: -4 }}
+                                        whileTap={{ scale: 0.97 }}
+                                        onClick={() => handleSelectMode("ai")}
+                                        className="glass-card text-left p-7 space-y-5 group relative"
+                                    >
+                                        <div className="absolute top-0 right-0 w-32 h-32 bg-secondary/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 group-hover:bg-secondary/10 transition-all duration-500" />
+                                        <div className="icon-box-lg" style={{ background: "rgba(20, 184, 166, 0.08)", borderColor: "rgba(20, 184, 166, 0.15)" }}>
+                                            <BrainCircuit size={26} className="text-secondary" strokeWidth={1.5} />
+                                        </div>
+                                        <div className="space-y-2">
+                                            <p className="text-lg font-bold text-foreground">Let AI Decide</p>
+                                            <p className="text-sm text-muted-foreground leading-relaxed">
+                                                AI picks the best meal from the items in your Food Store
+                                            </p>
+                                        </div>
+                                        <div className="flex items-center gap-1.5 text-secondary text-sm font-semibold">
+                                            Auto Generate <ArrowRight size={14} strokeWidth={2} />
+                                        </div>
+                                    </motion.button>
+                                </div>
+                            </motion.div>
+                        )}
+
+                        {/* ─── Input Phase ─── */}
+                        {mode === "ingredients" && phase === "input" && (
+                            <motion.div
+                                key="input-phase"
+                                initial={{ opacity: 0, y: 24 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -20 }}
+                                transition={{ duration: 0.5 }}
+                                className="space-y-6"
+                            >
+                                {/* Meal Type */}
+                                <div className="glass-card-static p-6 space-y-4">
+                                    <label className="text-sm font-bold text-foreground flex items-center gap-2">
+                                        <UtensilsCrossed size={16} className="text-primary" strokeWidth={1.5} />
+                                        Meal Type
+                                    </label>
+                                    <div className="flex flex-wrap gap-2.5">
+                                        {mealTypes.map((type) => (
+                                            <motion.button
+                                                key={type}
+                                                whileTap={{ scale: 0.93 }}
+                                                onClick={() => setSelectedMealType(type)}
+                                                className={`chip text-sm py-2.5 px-5 ${selectedMealType === type ? "chip-selected" : ""
+                                                    }`}
+                                            >
+                                                {type}
+                                            </motion.button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {/* Meal Preference */}
+                                <div className="glass-card-static p-6 space-y-4">
+                                    <label className="text-sm font-bold text-foreground flex items-center gap-2">
+                                        <Heart size={16} className="text-primary" strokeWidth={1.5} />
+                                        Meal Preference
+                                    </label>
+                                    <div className="flex flex-wrap gap-2.5">
+                                        {mealPreferences.map(({ label, icon: Icon }) => (
+                                            <motion.button
+                                                key={label}
+                                                whileTap={{ scale: 0.93 }}
+                                                onClick={() => togglePref(label)}
+                                                className={`chip text-sm py-2.5 px-5 flex items-center gap-2 ${selectedPrefs.includes(label) ? "chip-selected" : ""
+                                                    }`}
+                                            >
+                                                <Icon size={14} strokeWidth={1.5} />
+                                                {label}
+                                            </motion.button>
+                                        ))}
+                                    </div>
+                                    <div className="flex gap-2">
+                                        <input
+                                            value={prefInput}
+                                            onChange={(e) => setPrefInput(e.target.value)}
+                                            onKeyDown={(e) => e.key === "Enter" && addCustomPref()}
+                                            placeholder="Add custom preference..."
+                                            className="input-glass flex-1 text-sm"
+                                        />
+                                        <motion.button
+                                            whileTap={{ scale: 0.9 }}
+                                            onClick={addCustomPref}
+                                            className="btn-secondary px-4"
+                                        >
+                                            <Plus size={16} />
+                                        </motion.button>
+                                    </div>
+                                    {selectedPrefs.filter((p) => !mealPreferences.find((m) => m.label === p)).length > 0 && (
+                                        <div className="flex flex-wrap gap-2">
+                                            {selectedPrefs
+                                                .filter((p) => !mealPreferences.find((m) => m.label === p))
+                                                .map((p) => (
+                                                    <span key={p} className="chip chip-selected text-sm py-2 flex items-center gap-1.5">
+                                                        {p}
+                                                        <button onClick={() => togglePref(p)}>
+                                                            <X size={12} />
+                                                        </button>
+                                                    </span>
+                                                ))}
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Ingredients Input */}
+                                <div className="glass-card-static p-6 space-y-4">
+                                    <label className="text-sm font-bold text-foreground flex items-center gap-2">
+                                        <Salad size={16} className="text-primary" strokeWidth={1.5} />
+                                        Add Ingredients
+                                    </label>
+                                    <div className="flex gap-2">
+                                        <input
+                                            value={inputVal}
+                                            onChange={(e) => setInputVal(e.target.value)}
+                                            onKeyDown={(e) => e.key === "Enter" && addIngredient()}
+                                            placeholder="e.g. Chicken, Rice, Tomatoes..."
+                                            className="input-glass flex-1"
+                                        />
+                                        <motion.button
+                                            whileTap={{ scale: 0.9 }}
+                                            onClick={addIngredient}
+                                            className="btn-primary p-3.5"
+                                        >
+                                            <Plus size={20} />
+                                        </motion.button>
+                                    </div>
+
+                                    {ingredients.length > 0 && (
+                                        <motion.div
+                                            initial={{ opacity: 0 }}
+                                            animate={{ opacity: 1 }}
+                                            className="flex flex-wrap gap-2"
+                                        >
+                                            {ingredients.map((ing) => (
+                                                <motion.span
+                                                    key={ing}
+                                                    initial={{ scale: 0.8, opacity: 0 }}
+                                                    animate={{ scale: 1, opacity: 1 }}
+                                                    className="chip text-sm py-2 flex items-center gap-1.5"
+                                                >
+                                                    {ing}
+                                                    <button onClick={() => removeIngredient(ing)}>
+                                                        <X size={14} className="text-muted-foreground hover:text-foreground transition-colors" />
+                                                    </button>
+                                                </motion.span>
+                                            ))}
+                                        </motion.div>
+                                    )}
+                                </div>
+
+                                {/* Generate Button */}
+                                <motion.button
+                                    whileTap={{ scale: 0.97 }}
+                                    onClick={() => handleGenerate()}
+                                    disabled={ingredients.length < 2}
+                                    className="btn-primary w-full py-4 text-base font-bold flex items-center justify-center gap-2.5 disabled:opacity-30 disabled:pointer-events-none"
+                                >
+                                    <Sparkles size={18} strokeWidth={1.5} /> Generate Recipe
                                 </motion.button>
-                            ))}
-                        </div>
-                    </motion.div>
+                            </motion.div>
+                        )}
 
-                    {/* Ingredient Input (only for "ingredients" mode) */}
-                    {mode === "ingredients" && (
-                        <motion.div variants={fadeUp} className="space-y-3">
-                            <div className="flex gap-2">
-                                <input
-                                    ref={inputRef}
-                                    value={inputVal}
-                                    onChange={(e) => setInputVal(e.target.value)}
-                                    onKeyDown={(e) => { if (e.key === "Enter") addIngredient(); }}
-                                    placeholder="Type an ingredient..."
-                                    className="input-glass flex-1 text-sm"
-                                />
-                                <motion.button whileTap={{ scale: 0.95 }} onClick={addIngredient}
-                                    className="btn-primary px-4 py-2.5"><Plus size={20} /></motion.button>
-                            </div>
+                        {/* ─── Searching Phase ─── */}
+                        {phase === "searching" && (
+                            <motion.div
+                                key="searching"
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                className="flex flex-col items-center justify-center py-20 space-y-8"
+                            >
+                                <div className="relative w-36 h-36">
+                                    {/* Outer rotating ring */}
+                                    <motion.div
+                                        animate={{ rotate: 360 }}
+                                        transition={{ duration: 4, repeat: Infinity, ease: "linear" }}
+                                        className="absolute inset-0 rounded-full"
+                                        style={{
+                                            border: "2px solid transparent",
+                                            background: "conic-gradient(from 0deg, hsl(160,84%,39%), hsl(171,77%,50%), transparent 50%) border-box",
+                                            WebkitMask: "linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0)",
+                                            WebkitMaskComposite: "xor",
+                                            maskComposite: "exclude",
+                                        }}
+                                    />
+                                    {/* Inner pulsing orb */}
+                                    <motion.div
+                                        animate={{ scale: [1, 1.12, 1] }}
+                                        transition={{ duration: 2.5, repeat: Infinity, ease: "easeInOut" }}
+                                        className="absolute inset-5 rounded-full bg-primary/10 flex items-center justify-center border border-primary/15"
+                                    >
+                                        <ScanSearch size={38} className="text-primary" strokeWidth={1.5} />
+                                    </motion.div>
+                                    {/* Glow */}
+                                    <motion.div
+                                        animate={{ opacity: [0.15, 0.5, 0.15] }}
+                                        transition={{ duration: 2.5, repeat: Infinity }}
+                                        className="absolute inset-0 rounded-full"
+                                        style={{ boxShadow: "0 0 50px rgba(16,185,129,0.3)" }}
+                                    />
+                                </div>
 
-                            {ingredients.length > 0 && (
-                                <div className="flex flex-wrap gap-2">
-                                    {ingredients.map((ing) => (
-                                        <motion.span key={ing} layout initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-                                            className="chip chip-selected text-sm py-2 px-3 flex items-center gap-1.5">
-                                            {ing}
-                                            <button onClick={() => removeIngredient(ing)}><X size={14} /></button>
-                                        </motion.span>
+                                <AnimatePresence mode="wait">
+                                    <motion.p
+                                        key={searchMsgIdx}
+                                        initial={{ opacity: 0, y: 12 }}
+                                        animate={{ opacity: 1, y: 0 }}
+                                        exit={{ opacity: 0, y: -12 }}
+                                        className="text-foreground font-semibold text-lg text-center"
+                                    >
+                                        {searchingMessages[searchMsgIdx]}
+                                    </motion.p>
+                                </AnimatePresence>
+
+                                <div className="flex gap-2">
+                                    {searchingMessages.map((_, i) => (
+                                        <motion.div
+                                            key={i}
+                                            className={`w-2.5 h-2.5 rounded-full transition-colors duration-300 ${i <= searchMsgIdx ? "bg-primary" : "bg-muted"
+                                                }`}
+                                            animate={i <= searchMsgIdx ? { scale: [1, 1.4, 1] } : {}}
+                                            transition={{ duration: 0.4 }}
+                                        />
                                     ))}
                                 </div>
-                            )}
-                        </motion.div>
-                    )}
+                            </motion.div>
+                        )}
 
-                    {/* AI Mode Info */}
-                    {mode === "ai" && (
-                        <motion.div variants={fadeUp} className="glass-card-static p-5 space-y-2"
-                            style={{ background: "rgba(16,185,129,0.03)" }}>
-                            <div className="flex items-center gap-2">
-                                <Sparkles size={16} className="text-primary" strokeWidth={1.5} />
-                                <span className="text-sm font-bold text-primary">AI Chef Mode</span>
-                            </div>
-                            <p className="text-sm text-muted-foreground leading-relaxed">
-                                NutriAI will check your food store, consider your dietary preferences and past feedback, and generate the perfect meal for you.
-                            </p>
-                        </motion.div>
-                    )}
+                        {/* ─── Result Phase ─── */}
+                        {phase === "result" && recipe && (
+                            <motion.div
+                                key="result"
+                                initial={{ opacity: 0, y: 30 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ duration: 0.6, ease: "easeOut" }}
+                                className="space-y-6"
+                            >
+                                {/* Badge */}
+                                <div className="flex items-center gap-2">
+                                    <div className="flex items-center gap-2 bg-primary/10 border border-primary/20 rounded-full px-4 py-1.5">
+                                        <Sparkles size={14} className="text-primary" strokeWidth={1.5} />
+                                        <span className="text-xs font-bold text-primary uppercase tracking-widest">AI Recommendation</span>
+                                    </div>
+                                </div>
 
-                    {/* Generate Button */}
-                    <motion.div variants={fadeUp}>
-                        <motion.button whileTap={{ scale: 0.97 }}
-                            onClick={() => handleGenerate()}
-                            disabled={mode === "ingredients" && ingredients.length === 0}
-                            className="btn-primary w-full py-4 text-base font-bold flex items-center justify-center gap-2.5 disabled:opacity-40">
-                            <Sparkles size={20} strokeWidth={1.5} /> Generate Recipe
-                            <ArrowRight size={18} strokeWidth={1.5} />
-                        </motion.button>
-                    </motion.div>
+                                {/* Recipe Card */}
+                                <div className="glass-card-static p-7 lg:p-8 space-y-6 border-primary/10">
+                                    <h2 className="text-2xl lg:text-3xl font-display font-bold text-foreground">
+                                        {recipe.emoji} {recipe.name}
+                                    </h2>
+                                    {recipe.description && (
+                                        <p className="text-sm text-muted-foreground">{recipe.description}</p>
+                                    )}
+
+                                    {/* Stats */}
+                                    <div className="flex flex-wrap items-center gap-3">
+                                        {[
+                                            { icon: Timer, label: recipe.time, color: "text-primary" },
+                                            { icon: BarChart3, label: recipe.complexity, color: "text-primary" },
+                                            { icon: Flame, label: `${recipe.calories} cal`, color: "text-primary" },
+                                        ].map(({ icon: Icon, label, color }) => (
+                                            <span
+                                                key={label}
+                                                className="flex items-center gap-1.5 text-sm text-muted-foreground bg-muted/50 rounded-full px-3.5 py-1.5 border border-border"
+                                            >
+                                                <Icon size={14} strokeWidth={1.5} className={color} /> {label}
+                                            </span>
+                                        ))}
+                                    </div>
+
+                                    {/* Macros */}
+                                    <div className="grid grid-cols-3 gap-3">
+                                        {[
+                                            { icon: Dumbbell, value: recipe.protein, label: "Protein", unit: "g", cls: "text-primary" },
+                                            { icon: Wheat, value: recipe.carbs, label: "Carbs", unit: "g", cls: "text-secondary" },
+                                            { icon: Flame, value: recipe.fat, label: "Fat", unit: "g", cls: "text-accent" },
+                                        ].map(({ icon: Icon, value, label, unit, cls }) => (
+                                            <div key={label} className="glass-card-static text-center py-4 px-2">
+                                                <Icon size={18} className={`${cls} mx-auto mb-1.5`} strokeWidth={1.5} />
+                                                <p className="text-xl font-bold text-foreground stat-number">
+                                                    {value}<span className="text-sm font-normal text-muted-foreground">{unit}</span>
+                                                </p>
+                                                <p className="text-xs text-muted-foreground mt-0.5">{label}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    {/* Ingredients with availability */}
+                                    <div className="space-y-3">
+                                        <p className="text-sm font-bold text-foreground flex items-center gap-2">
+                                            <Salad size={16} strokeWidth={1.5} className="text-primary" />
+                                            Main Ingredients
+                                        </p>
+                                        <div className="grid gap-2">
+                                            {recipe.ingredients.map(({ name, amount, available }) => (
+                                                <motion.div
+                                                    key={name}
+                                                    initial={{ opacity: 0, x: -8 }}
+                                                    animate={{ opacity: 1, x: 0 }}
+                                                    className="flex items-center justify-between glass-card-static py-3 px-4"
+                                                    style={{ borderRadius: "14px" }}
+                                                >
+                                                    <div className="flex-1 min-w-0">
+                                                        <span className="text-sm text-foreground font-medium">{name}</span>
+                                                        {amount && <span className="text-xs text-muted-foreground ml-2">{amount}</span>}
+                                                    </div>
+                                                    {available ? (
+                                                        <span className="flex items-center gap-1.5 text-xs font-semibold text-primary bg-primary/10 border border-primary/20 rounded-full px-3 py-1 shrink-0">
+                                                            <Check size={12} strokeWidth={2} /> Available
+                                                        </span>
+                                                    ) : (
+                                                        <span className="flex items-center gap-1.5 text-xs font-semibold text-accent bg-accent/10 border border-accent/20 rounded-full px-3 py-1 shrink-0">
+                                                            <ShoppingCart size={12} strokeWidth={2} /> Buy
+                                                        </span>
+                                                    )}
+                                                </motion.div>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {/* Steps */}
+                                    <div className="space-y-3">
+                                        <p className="text-sm font-bold text-foreground flex items-center gap-2">
+                                            <ListOrdered size={16} strokeWidth={1.5} className="text-primary" /> Steps
+                                        </p>
+                                        <div className="space-y-3">
+                                            {recipe.steps.map((step, i) => (
+                                                <motion.div
+                                                    key={i}
+                                                    initial={{ opacity: 0, x: -10 }}
+                                                    animate={{ opacity: 1, x: 0 }}
+                                                    transition={{ delay: 0.08 * i, duration: 0.4 }}
+                                                    className="flex gap-3"
+                                                >
+                                                    <span className="w-7 h-7 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0 text-xs font-bold border border-primary/20">
+                                                        {i + 1}
+                                                    </span>
+                                                    <span className="text-sm text-muted-foreground leading-relaxed pt-1">{step}</span>
+                                                </motion.div>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {/* Tips */}
+                                    {recipe.tips && (
+                                        <div className="p-4 rounded-2xl space-y-2" style={{ background: "rgba(16,185,129,0.03)" }}>
+                                            <div className="flex items-center gap-2">
+                                                <Sparkles size={14} className="text-primary" strokeWidth={1.5} />
+                                                <span className="text-xs font-bold text-primary">Pro Tip</span>
+                                            </div>
+                                            <p className="text-sm text-muted-foreground leading-relaxed">{recipe.tips}</p>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Action Buttons */}
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                    <motion.button
+                                        whileTap={{ scale: 0.97 }}
+                                        onClick={() => handleGenerate(true)}
+                                        className="btn-secondary py-4 text-sm font-semibold flex items-center justify-center gap-2"
+                                    >
+                                        <RefreshCw size={16} strokeWidth={1.5} /> New Meal
+                                    </motion.button>
+                                    <motion.button
+                                        whileTap={{ scale: 0.97 }}
+                                        onClick={() => { setPhase("input"); setRecipe(null); }}
+                                        className="btn-secondary py-4 text-sm font-semibold flex items-center justify-center gap-2"
+                                    >
+                                        <PackagePlus size={16} strokeWidth={1.5} /> Add Ingredients
+                                    </motion.button>
+                                    <motion.button
+                                        whileTap={{ scale: 0.97 }}
+                                        onClick={handleCookIt}
+                                        className="btn-primary py-4 text-sm font-bold flex items-center justify-center gap-2"
+                                    >
+                                        <UtensilsCrossed size={16} strokeWidth={1.5} /> I&apos;m Cooking It!
+                                    </motion.button>
+                                </div>
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
                 </motion.div>
             </div>
+
+
         </AppLayout>
     );
 }

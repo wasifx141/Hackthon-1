@@ -31,10 +31,10 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: feedbackError.message }, { status: 500 });
     }
 
-    // Update meal status to "cooked"
+    // Update meal status to "reviewed"
     await supabase
         .from("meals")
-        .update({ status: "cooked" })
+        .update({ status: "reviewed" })
         .eq("id", meal_id)
         .eq("user_id", user.id);
 
