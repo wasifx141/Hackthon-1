@@ -1,20 +1,66 @@
+"use client";
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { useNavigate, Link } from "react-router-dom";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Mail, Lock, User, Eye, EyeOff, Check } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { toast } from "sonner";
 
 export default function SignUp() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const navigate = useNavigate();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const router = useRouter();
+  const supabase = createClient();
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!name.trim() || !email.trim() || !password.trim()) {
+      toast.error("Please fill in all fields");
+      return;
+    }
+    if (password.length < 6) {
+      toast.error("Password must be at least 6 characters");
+      return;
+    }
+
     setLoading(true);
-    setTimeout(() => {
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { full_name: name },
+        },
+      });
+
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+
+      if (data.user) {
+        toast.success("Account created! Let's set up your profile.");
+        router.push("/onBoarding");
+      }
+    } catch {
+      toast.error("Something went wrong. Please try again.");
+    } finally {
       setLoading(false);
-      navigate("/onboarding");
-    }, 1200);
+    }
+  };
+
+  const handleGoogleSignUp = async () => {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback`,
+      },
+    });
+    if (error) toast.error(error.message);
   };
 
   return (
@@ -60,11 +106,22 @@ export default function SignUp() {
           <form onSubmit={handleSubmit} className="space-y-3.5">
             <div className="relative">
               <User size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <input placeholder="Full name" className="input-glass w-full pl-10" />
+              <input
+                placeholder="Full name"
+                className="input-glass w-full pl-10"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
             </div>
             <div className="relative">
               <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <input type="email" placeholder="Email" className="input-glass w-full pl-10" />
+              <input
+                type="email"
+                placeholder="Email"
+                className="input-glass w-full pl-10"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
             </div>
             <div className="relative">
               <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -72,6 +129,8 @@ export default function SignUp() {
                 type={showPassword ? "text" : "password"}
                 placeholder="Password"
                 className="input-glass w-full pl-10 pr-10"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
               />
               <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground">
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -96,12 +155,16 @@ export default function SignUp() {
             <div className="flex-1 h-px bg-white/[0.06]" />
           </div>
 
-          <motion.button whileTap={{ scale: 0.98 }} className="btn-secondary w-full py-3 text-sm font-medium">
+          <motion.button
+            whileTap={{ scale: 0.98 }}
+            onClick={handleGoogleSignUp}
+            className="btn-secondary w-full py-3 text-sm font-medium"
+          >
             Google
           </motion.button>
 
           <p className="text-center text-[11px] text-muted-foreground">
-            Already have an account? <Link to="/sign-in" className="text-primary font-semibold">Sign in</Link>
+            Already have an account? <Link href="/Sign-in" className="text-primary font-semibold">Sign in</Link>
           </p>
         </motion.div>
       </div>
