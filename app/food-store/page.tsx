@@ -3,11 +3,19 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 import {
-    ChevronLeft, Plus, Trash2, Search, Camera, X,
-    Egg, Apple, Package, Pencil, Check, ScanLine, Loader2
+    ChevronLeft, Camera, Plus, Search, Warehouse, Egg, Milk, Beef, Apple, Carrot,
+    Wheat, Package, MoreVertical, Pencil, Trash2, X, Check, Upload, Loader2,
+    Cookie, Drumstick, Fish, IceCreamCone, Citrus, Cherry, Bean, CupSoda, Nut, Candy,
+    Salad, Sandwich, Croissant, Soup
 } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
+import {
+    Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter
+} from "@/components/ui/dialog";
 import { toast } from "sonner";
+
+const stagger = { hidden: {}, show: { transition: { staggerChildren: 0.06 } } };
+const fadeUp = { hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { duration: 0.4, ease: "easeOut" as const } } };
 
 type FoodItem = {
     id: string;
@@ -16,49 +24,119 @@ type FoodItem = {
     category: "dairy" | "fruits_veg" | "pantry";
 };
 
-const categoryIcons: Record<string, typeof Egg> = {
-    dairy: Egg,
-    fruits_veg: Apple,
-    pantry: Package,
+// ── Smart icon picker based on item name ──
+const nameIconMap: Record<string, React.ElementType> = {
+    milk: Milk, yogurt: Milk, cream: Milk, butter: Milk, ghee: Milk,
+    cheese: Milk, paneer: Milk, curd: Milk,
+    egg: Egg, eggs: Egg,
+    chicken: Drumstick, beef: Beef, mutton: Beef, lamb: Beef, meat: Beef,
+    fish: Fish, salmon: Fish, tuna: Fish, shrimp: Fish, prawn: Fish,
+    tomato: Apple, tomatoes: Apple, lemon: Citrus, lemons: Citrus, lime: Citrus, limes: Citrus,
+    orange: Citrus, oranges: Citrus, grapefruit: Citrus,
+    apple: Apple, apples: Apple, banana: Cherry, bananas: Cherry,
+    mango: Cherry, mangoes: Cherry, grapes: Cherry, strawberry: Cherry, strawberries: Cherry,
+    cherry: Cherry, cherries: Cherry, watermelon: Cherry, pineapple: Cherry,
+    spinach: Carrot, lettuce: Salad, cabbage: Salad, kale: Salad,
+    carrot: Carrot, carrots: Carrot, potato: Carrot, potatoes: Carrot,
+    onion: Carrot, onions: Carrot, garlic: Carrot, ginger: Carrot,
+    chili: Carrot, chilies: Carrot, pepper: Carrot, peppers: Carrot,
+    capsicum: Carrot, broccoli: Carrot, cauliflower: Carrot, peas: Bean,
+    beans: Bean, corn: Wheat, cucumber: Carrot, zucchini: Carrot,
+    rice: Wheat, flour: Wheat, oats: Wheat, bread: Croissant, roti: Croissant,
+    naan: Croissant, pasta: Wheat, noodles: Wheat, cereal: Wheat,
+    lentils: Bean, lentil: Bean, chickpeas: Bean, chickpea: Bean, dal: Bean,
+    sugar: Cookie, honey: Cookie, jaggery: Cookie, chocolate: Candy,
+    oil: Package, cooking_oil: Package, olive_oil: Package,
+    salt: Package, cumin: Package, turmeric: Package, coriander: Package,
+    cinnamon: Package, chili_powder: Package, paprika: Package, oregano: Package,
+    soy_sauce: Package, vinegar: Package, ketchup: Package, mayonnaise: Package,
+    tea: CupSoda, coffee: CupSoda, juice: CupSoda, water: CupSoda,
+    ice_cream: IceCreamCone, soup: Soup, sandwich: Sandwich,
+    nuts: Nut, almonds: Nut, cashews: Nut, peanuts: Nut, walnuts: Nut,
 };
 
-const categoryLabels: Record<string, string> = {
-    dairy: "🥛 Dairy & Eggs",
-    fruits_veg: "🥦 Fruits & Veggies",
-    pantry: "🍞 Pantry & Other",
-};
+function getItemIcon(name: string, category: string): React.ElementType {
+    const key = name.toLowerCase().replace(/\s+/g, "_");
+    if (nameIconMap[key]) return nameIconMap[key];
+    // Try single-word match
+    const words = key.split("_");
+    for (const word of words) {
+        if (nameIconMap[word]) return nameIconMap[word];
+    }
+    // Fall back to category
+    if (category === "dairy") return Milk;
+    if (category === "fruits_veg") return Apple;
+    return Package;
+}
 
-const stagger = { hidden: {}, show: { transition: { staggerChildren: 0.05 } } };
-const fadeUp = {
-    hidden: { opacity: 0, y: 16 },
-    show: { opacity: 1, y: 0, transition: { duration: 0.4, ease: "easeOut" as const } },
-};
+const categoryIcons: Record<string, React.ElementType> = { dairy: Milk, fruits_veg: Apple, pantry: Wheat };
+const categoryLabels: Record<string, string> = { dairy: "Dairy Products", fruits_veg: "Fruits & Vegetables", pantry: "Pantry" };
+const categoryTypes = ["dairy", "fruits_veg", "pantry"] as const;
+const typeOptions = [
+    { value: "dairy", label: "Dairy" },
+    { value: "fruits_veg", label: "Fruits & Veg" },
+    { value: "pantry", label: "Pantry" },
+];
 
 export default function FoodStore() {
     const router = useRouter();
     const [items, setItems] = useState<FoodItem[]>([]);
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState("");
+    const [menuOpen, setMenuOpen] = useState<string | null>(null);
+
+    // Add dialog
     const [addOpen, setAddOpen] = useState(false);
-    const [editItem, setEditItem] = useState<FoodItem | null>(null);
     const [newName, setNewName] = useState("");
-    const [newQty, setNewQty] = useState("1");
-    const [newCategory, setNewCategory] = useState<FoodItem["category"]>("pantry");
-    const [scanning, setScanning] = useState(false);
-    const [scannedItems, setScannedItems] = useState<FoodItem[]>([]);
-    const [scanPreview, setScanPreview] = useState(false);
+    const [newQty, setNewQty] = useState("");
+    const [newType, setNewType] = useState<"dairy" | "fruits_veg" | "pantry">("dairy");
     const [saving, setSaving] = useState(false);
+
+    // Update dialog
+    const [updateOpen, setUpdateOpen] = useState(false);
+    const [editItem, setEditItem] = useState<FoodItem | null>(null);
+    const [editQty, setEditQty] = useState("");
+
+    // Scan flow
+    const [scanOpen, setScanOpen] = useState(false);
+    const [scanning, setScanning] = useState(false);
+    const [scanPhase, setScanPhase] = useState<"upload" | "review">("upload");
+    const [scannedItems, setScannedItems] = useState<FoodItem[]>([]);
     const fileRef = useRef<HTMLInputElement>(null);
 
     // Fetch items from API
     const fetchItems = useCallback(async () => {
         try {
             const res = await fetch("/api/food-store");
+            console.log(await res.clone().json())
             if (res.ok) {
                 const data = await res.json();
-                setItems(data);
+                setItems(
+                        Array.isArray(data)
+                         ? data.map((item) => ({
+                          id: item.id,
+                          name: item.name,
+                          qty: item.qty,
+                          category: (item?.category)
+                          .trim()
+                          .toLowerCase(),
+                          }))
+                 : []
+                );
+                console.log("normalized items:", data);
+
+
+            } else {
+                const err = await res.json().catch(() => ({}));
+                console.error("Food store fetch error:", res.status, err);
+                if (res.status === 401) {
+                    toast.error("Please sign in to view your food store");
+                } else {
+                    toast.error(err.error || "Failed to load food store");
+                }
             }
-        } catch {
+        } catch (e) {
+            console.error("Food store fetch exception:", e);
             toast.error("Failed to load food store");
         } finally {
             setLoading(false);
@@ -66,6 +144,9 @@ export default function FoodStore() {
     }, []);
 
     useEffect(() => { fetchItems(); }, [fetchItems]);
+
+    const filtered = items.filter(i => i.name.toLowerCase().includes(search.toLowerCase()));
+
 
     // Add item
     const addItem = async () => {
@@ -75,44 +156,27 @@ export default function FoodStore() {
             const res = await fetch("/api/food-store", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ name: newName.trim(), qty: newQty || "1", category: newCategory }),
+                body: JSON.stringify({ name: newName.trim(), qty: newQty || "1", category: newType }),
             });
             if (res.ok) {
                 const item = await res.json();
-                setItems((prev) => [item, ...prev]);
-                setAddOpen(false);
-                setNewName("");
-                setNewQty("1");
-                toast.success(`${newName} added!`);
+                setItems(prev => [item, ...prev]);
+                const addedName = newName;
+                setNewName(""); setNewQty(""); setNewType("dairy"); setAddOpen(false);
+                toast.success(`${addedName} added!`);
             } else {
-                toast.error("Failed to add item");
+                const err = await res.json().catch(() => ({}));
+                console.error("Add item error:", err);
+                toast.error(err.error || "Failed to add item");
             }
-        } catch { toast.error("Failed to add item"); }
-        finally { setSaving(false); }
-    };
-
-    // Update item
-    const saveUpdate = async () => {
-        if (!editItem) return;
-        setSaving(true);
-        try {
-            const res = await fetch("/api/food-store", {
-                method: "PUT",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ id: editItem.id, qty: newQty, name: newName.trim() || editItem.name }),
-            });
-            if (res.ok) {
-                const updated = await res.json();
-                setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
-                setEditItem(null);
-                toast.success("Updated!");
-            }
-        } catch { toast.error("Failed to update"); }
+        } catch (e) { console.error("Add item exception:", e); toast.error("Failed to add item"); }
         finally { setSaving(false); }
     };
 
     // Delete item
     const deleteItem = async (id: string, name: string) => {
+        setMenuOpen(null);
+        setItems(prev => prev.filter(i => i.id !== id));
         try {
             const res = await fetch("/api/food-store", {
                 method: "DELETE",
@@ -120,10 +184,68 @@ export default function FoodStore() {
                 body: JSON.stringify({ id }),
             });
             if (res.ok) {
-                setItems((prev) => prev.filter((i) => i.id !== id));
                 toast.success(`${name} removed`);
+            } else {
+                fetchItems(); // re-fetch on failure to restore
+                toast.error("Failed to delete");
             }
-        } catch { toast.error("Failed to delete"); }
+        } catch { fetchItems(); toast.error("Failed to delete"); }
+    };
+
+    // Open update dialog
+    const openUpdate = (item: FoodItem) => {
+        setEditItem(item);
+        setEditQty(item.qty);
+        setUpdateOpen(true);
+        setMenuOpen(null);
+    };
+
+    // Save update
+    const saveUpdate = async () => {
+        if (!editItem) return;
+        setSaving(true);
+        try {
+            const res = await fetch("/api/food-store", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: editItem.id, qty: editQty, name: editItem.name }),
+            });
+            if (res.ok) {
+                const updated = await res.json();
+                setItems(prev => prev.map(i => i.id === updated.id ? updated : i));
+                setUpdateOpen(false); setEditItem(null);
+                toast.success("Updated!");
+            } else {
+                const err = await res.json().catch(() => ({}));
+                toast.error(err.error || "Failed to update");
+            }
+        } catch { toast.error("Failed to update"); }
+        finally { setSaving(false); }
+    };
+
+    // Add more (+1)
+    const addMore = async (item: FoodItem) => {
+        let newQtyVal = item.qty;
+        const timesMatch = item.qty.match(/^×(\d+)/);
+        if (timesMatch) {
+            newQtyVal = `×${parseInt(timesMatch[1]) + 1}`;
+        } else {
+            const numMatch = item.qty.match(/^(\d+)(.*)/);
+            if (numMatch) {
+                newQtyVal = `${parseInt(numMatch[1]) + 1}${numMatch[2]}`;
+            }
+        }
+        try {
+            const res = await fetch("/api/food-store", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: item.id, qty: newQtyVal, name: item.name }),
+            });
+            if (res.ok) {
+                const updated = await res.json();
+                setItems(prev => prev.map(i => i.id === updated.id ? updated : i));
+            }
+        } catch { /* silent */ }
     };
 
     // Scan image
@@ -142,7 +264,7 @@ export default function FoodStore() {
                     const data = await res.json();
                     if (data.items && data.items.length > 0) {
                         setScannedItems(data.items);
-                        setScanPreview(true);
+                        setScanPhase("review");
                         toast.success(`Found ${data.items.length} items!`);
                     } else {
                         toast.error("No food items detected. Try a clearer photo.");
@@ -159,7 +281,7 @@ export default function FoodStore() {
         }
     };
 
-    // Confirm scanned items — add them all to store
+    // Confirm scanned items
     const confirmScannedItems = async () => {
         setSaving(true);
         let added = 0;
@@ -172,72 +294,138 @@ export default function FoodStore() {
                 });
                 if (res.ok) {
                     const saved = await res.json();
-                    setItems((prev) => [saved, ...prev]);
+                    setItems(prev => [saved, ...prev]);
                     added++;
                 }
-            } catch { /* skip failed items */ }
+            } catch { /* skip */ }
         }
-        setScannedItems([]);
-        setScanPreview(false);
+        setScanOpen(false); setScanPhase("upload"); setScannedItems([]);
         setSaving(false);
         toast.success(`Added ${added} items to your store!`);
     };
 
-    // Filter and group items
-    const filtered = items.filter((i) =>
-        i.name.toLowerCase().includes(search.toLowerCase())
-    );
-    const grouped = {
-        dairy: filtered.filter((i) => i.category === "dairy"),
-        fruits_veg: filtered.filter((i) => i.category === "fruits_veg"),
-        pantry: filtered.filter((i) => i.category === "pantry"),
+    // Add missed item to scanned list
+    const addMissedItem = () => {
+        setScannedItems(prev => [...prev, { id: `missed-${Date.now()}`, name: "", qty: "1", category: "fruits_veg" }]);
+    };
+
+    // Render category section
+    const renderSection = (cat: typeof categoryTypes[number]) => {
+        const CatIcon = categoryIcons[cat];
+        const sectionItems = filtered.filter(
+                 i => i.category?.trim().toLowerCase() === cat
+     );
+       
+        if (sectionItems.length === 0 && search) return null;
+        if (sectionItems.length === 0){
+            console.log("No items for", cat);
+            return null
+        };
+        return (
+            <motion.div className="space-y-3" key={cat}>
+                <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+                    <CatIcon size={18} className="text-primary" strokeWidth={1.5} /> {categoryLabels[cat]}
+                    <span className="text-xs text-muted-foreground font-normal ml-1">({sectionItems.length})</span>
+                </h2>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                    {sectionItems.map((item) => {
+                        const ItemIcon = getItemIcon(item.name, item.category);
+                        console.log(item)
+                        return (
+                            <motion.div key={item.id} className="glass-card space-y-2 p-4 relative">
+                                {/* Three dot menu */}
+                                <div className="absolute top-3 right-3">
+                                    <button onClick={() => setMenuOpen(menuOpen === item.id ? null : item.id)} className="p-1 rounded-lg hover:bg-white/5 transition-colors">
+                                        <MoreVertical size={16} className="text-muted-foreground" />
+                                    </button>
+                                    <AnimatePresence>
+                                        {menuOpen === item.id && (
+                                            <motion.div
+                                                initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}
+                                                className="absolute right-0 top-8 z-20 w-32 rounded-xl border border-border bg-card shadow-xl overflow-hidden"
+                                            >
+                                                <button onClick={() => openUpdate(item)} className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-foreground hover:bg-white/5 transition-colors">
+                                                    <Pencil size={14} className="text-primary" /> Update
+                                                </button>
+                                                <button onClick={() => deleteItem(item.id, item.name)} className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-destructive hover:bg-white/5 transition-colors">
+                                                    <Trash2 size={14} /> Delete
+                                                </button>
+                                            </motion.div>
+                                        )}
+                                    </AnimatePresence>
+                                </div>
+
+                                <div className="icon-box-sm mx-auto">
+                                    <ItemIcon size={20} className="text-primary" strokeWidth={1.5} />
+                                </div>
+                                <p className="text-sm font-semibold text-foreground text-center">{item.name}</p>
+                                <p className="text-xs text-muted-foreground text-center">{item.qty}</p>
+                                <motion.button
+                                    whileTap={{ scale: 0.93 }}
+                                    onClick={() => addMore(item)}
+                                    className="chip text-xs w-full text-center py-1.5 flex items-center justify-center gap-1.5"
+                                >
+                                    <Plus size={13} /> Add More
+                                </motion.button>
+                            </motion.div>
+                        );
+                    })}
+                </div>
+            </motion.div>
+        );
     };
 
     return (
         <AppLayout>
-            <div className="px-5 py-6 lg:px-12 lg:py-10 max-w-4xl mx-auto">
+            <div className="px-5 py-6 lg:px-12 lg:py-10 max-w-6xl mx-auto">
                 <motion.div variants={stagger} initial="hidden" animate="show" className="space-y-6">
-
                     {/* Header */}
                     <motion.div variants={fadeUp} className="flex items-center gap-3">
                         <button onClick={() => router.push("/dashboard")} className="btn-ghost p-2"><ChevronLeft size={22} /></button>
-                        <div className="flex-1">
-                            <h1 className="text-2xl lg:text-3xl font-display font-bold text-foreground">My Food Store</h1>
-                            <p className="text-muted-foreground text-sm mt-1">{items.length} items</p>
-                        </div>
-                        <motion.button whileTap={{ scale: 0.95 }} onClick={() => setAddOpen(true)} className="btn-primary p-3 rounded-xl">
-                            <Plus size={20} strokeWidth={2} />
-                        </motion.button>
+                        <h1 className="text-2xl font-display font-bold text-foreground flex items-center gap-2">
+                            <div className="icon-box-sm"><Warehouse size={20} className="text-primary" strokeWidth={1.5} /></div>
+                            My Food Store
+                        </h1>
                     </motion.div>
 
-                    {/* Search + Scan */}
-                    <motion.div variants={fadeUp} className="flex gap-3">
-                        <div className="relative flex-1">
-                            <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search items..."
-                                className="input-glass w-full pl-10 text-sm" />
+                    {/* Stats + Actions */}
+                    <motion.div variants={fadeUp} className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+                        <span>{items.length} items</span>
+                        <div className="flex gap-3 ml-auto">
+                            <motion.button whileTap={{ scale: 0.95 }} onClick={() => { setScanOpen(true); setScanPhase("upload"); }}
+                                className="btn-primary py-2.5 px-4 text-sm flex items-center gap-2">
+                                <Camera size={16} />Scan
+                            </motion.button>
+                            <motion.button whileTap={{ scale: 0.95 }} onClick={() => setAddOpen(true)}
+                                className="btn-secondary py-2.5 px-4 text-sm flex items-center gap-2">
+                                <Plus size={16} />Add
+                            </motion.button>
                         </div>
-                        <motion.button whileTap={{ scale: 0.95 }}
-                            onClick={() => fileRef.current?.click()}
-                            disabled={scanning}
-                            className="btn-secondary px-4 py-2.5 flex items-center gap-2 text-sm font-medium">
-                            {scanning ? <Loader2 size={18} className="animate-spin" /> : <Camera size={18} />}
-                            {scanning ? "Scanning..." : "Scan"}
-                        </motion.button>
-                        <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden"
-                            onChange={(e) => { if (e.target.files?.[0]) handleScanFile(e.target.files[0]); }} />
                     </motion.div>
 
-                    {/* Loading state */}
+                    {/* Search */}
+                    <motion.div variants={fadeUp}>
+                        <div className="relative">
+                            <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search items..." className="input-glass w-full pl-11 text-sm" />
+                        </div>
+                    </motion.div>
+
+                    {/* Loading */}
                     {loading && (
-                        <div className="flex items-center justify-center py-20">
+                        <motion.div variants={fadeUp} className="flex items-center justify-center py-20">
                             <Loader2 size={32} className="animate-spin text-primary" />
-                        </div>
+                        </motion.div>
                     )}
 
                     {/* Empty state */}
                     {!loading && items.length === 0 && (
-                        <motion.div variants={fadeUp} className="glass-card-static p-12 text-center space-y-4">
+                        <motion.div
+                            initial={{ opacity: 0, y: 16 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.4, ease: "easeOut" }}
+                            className="glass-card-static p-12 text-center space-y-4"
+                        >
                             <Package size={48} className="text-muted-foreground mx-auto" strokeWidth={1} />
                             <h3 className="text-lg font-bold text-foreground">Your food store is empty</h3>
                             <p className="text-sm text-muted-foreground">Add items manually or scan a receipt/grocery photo</p>
@@ -246,7 +434,7 @@ export default function FoodStore() {
                                     className="btn-primary px-6 py-3 text-sm font-bold flex items-center gap-2">
                                     <Plus size={18} /> Add Item
                                 </motion.button>
-                                <motion.button whileTap={{ scale: 0.97 }} onClick={() => fileRef.current?.click()}
+                                <motion.button whileTap={{ scale: 0.97 }} onClick={() => { setScanOpen(true); setScanPhase("upload"); }}
                                     className="btn-secondary px-6 py-3 text-sm font-medium flex items-center gap-2">
                                     <Camera size={18} /> Scan Photo
                                 </motion.button>
@@ -254,158 +442,140 @@ export default function FoodStore() {
                         </motion.div>
                     )}
 
-                    {/* Category Groups */}
-                    {!loading && (["dairy", "fruits_veg", "pantry"] as const).map((cat) => {
-                        const catItems = grouped[cat];
-                        if (catItems.length === 0) return null;
-                        const CatIcon = categoryIcons[cat];
-                        return (
-                            <motion.div key={cat} variants={fadeUp} className="space-y-3">
-                                <div className="flex items-center gap-2.5">
-                                    <div className="icon-box-sm">
-                                        <CatIcon size={16} className="text-primary" strokeWidth={1.5} />
-                                    </div>
-                                    <h3 className="text-sm font-bold text-foreground uppercase tracking-wider">{categoryLabels[cat]}</h3>
-                                    <span className="chip text-xs py-1 px-2.5">{catItems.length}</span>
-                                </div>
-                                <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
-                                    {catItems.map((item) => (
-                                        <motion.div key={item.id} layout
-                                            className="glass-card p-3.5 flex items-center gap-3 group relative">
-                                            <div className="flex-1 min-w-0">
-                                                <p className="text-sm font-semibold text-foreground truncate">{item.name}</p>
-                                                <p className="text-xs text-muted-foreground">{item.qty}</p>
-                                            </div>
-                                            <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                                <button onClick={() => {
-                                                    setEditItem(item);
-                                                    setNewName(item.name);
-                                                    setNewQty(item.qty);
-                                                }} className="p-1.5 rounded-lg hover:bg-white/5">
-                                                    <Pencil size={14} className="text-muted-foreground" />
-                                                </button>
-                                                <button onClick={() => deleteItem(item.id, item.name)}
-                                                    className="p-1.5 rounded-lg hover:bg-destructive/10">
-                                                    <Trash2 size={14} className="text-destructive" />
-                                                </button>
-                                            </div>
-                                        </motion.div>
-                                    ))}
-                                </div>
-                            </motion.div>
-                        );
-                    })}
+                    {/* Sections */}
+                    {!loading && categoryTypes.map(cat => renderSection(cat))}
                 </motion.div>
+            </div>
 
-                {/* ── Add Item Dialog ── */}
-                <AnimatePresence>
-                    {addOpen && (
-                        <>
-                            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                                className="fixed inset-0 bg-black/70 backdrop-blur-md z-50" onClick={() => setAddOpen(false)} />
-                            <motion.div initial={{ y: "100%", opacity: 0.5 }} animate={{ y: 0, opacity: 1 }} exit={{ y: "100%", opacity: 0 }}
-                                transition={{ type: "spring", damping: 30, stiffness: 350 }}
-                                className="fixed bottom-0 left-0 right-0 z-50 glass-card-static rounded-t-[32px] rounded-b-none p-6 space-y-5">
-                                <div className="flex justify-center"><div className="w-10 h-1 rounded-full bg-white/10" /></div>
-                                <button onClick={() => setAddOpen(false)} className="absolute right-5 top-5 p-1.5 rounded-full bg-white/5">
-                                    <X size={18} className="text-muted-foreground" />
-                                </button>
-                                <h3 className="text-lg font-bold text-foreground text-center">Add Item</h3>
-                                <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Item name (e.g. Chicken Breast)"
-                                    className="input-glass w-full text-sm" />
-                                <input value={newQty} onChange={(e) => setNewQty(e.target.value)} placeholder="Quantity (e.g. 500g, 2 packs)"
-                                    className="input-glass w-full text-sm" />
-                                <div className="flex gap-2">
-                                    {(["dairy", "fruits_veg", "pantry"] as const).map((c) => (
-                                        <motion.button key={c} whileTap={{ scale: 0.95 }} onClick={() => setNewCategory(c)}
-                                            className={`chip flex-1 text-xs py-2.5 ${newCategory === c ? "chip-selected" : ""}`}>
-                                            {categoryLabels[c].split(" ")[0]} {c === "dairy" ? "Dairy" : c === "fruits_veg" ? "Produce" : "Pantry"}
-                                        </motion.button>
-                                    ))}
+            {/* ─── Add Item Dialog ─── */}
+            <Dialog open={addOpen} onOpenChange={setAddOpen}>
+                <DialogContent className="bg-card border-border rounded-2xl max-w-sm">
+                    <DialogHeader>
+                        <DialogTitle className="text-foreground">Add New Item</DialogTitle>
+                        <DialogDescription>Add a product to your food store.</DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-4 pt-2">
+                        <div className="space-y-1.5">
+                            <label className="text-sm font-medium text-foreground">Name</label>
+                            <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="e.g. Milk" className="input-glass w-full text-sm" />
+                        </div>
+                        <div className="space-y-1.5">
+                            <label className="text-sm font-medium text-foreground">Quantity</label>
+                            <input value={newQty} onChange={e => setNewQty(e.target.value)} placeholder="e.g. 1L" className="input-glass w-full text-sm" />
+                        </div>
+                        <div className="space-y-1.5">
+                            <label className="text-sm font-medium text-foreground">Type</label>
+                            <div className="flex gap-2 flex-wrap">
+                                {typeOptions.map(t => (
+                                    <motion.button key={t.value} whileTap={{ scale: 0.93 }} onClick={() => setNewType(t.value as typeof newType)}
+                                        className={`chip text-sm ${newType === t.value ? "chip-selected" : ""}`}>{t.label}</motion.button>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                    <DialogFooter className="pt-2">
+                        <motion.button whileTap={{ scale: 0.95 }} onClick={addItem} disabled={saving}
+                            className="btn-primary py-2.5 px-6 text-sm flex items-center gap-2 w-full justify-center">
+                            {saving ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
+                            {saving ? "Adding..." : "Add Item"}
+                        </motion.button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* ─── Update Quantity Dialog ─── */}
+            <Dialog open={updateOpen} onOpenChange={setUpdateOpen}>
+                <DialogContent className="bg-card border-border rounded-2xl max-w-sm">
+                    <DialogHeader>
+                        <DialogTitle className="text-foreground">Update {editItem?.name}</DialogTitle>
+                        <DialogDescription>Change the quantity for this item.</DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-4 pt-2">
+                        <div className="space-y-1.5">
+                            <label className="text-sm font-medium text-foreground">Quantity</label>
+                            <input value={editQty} onChange={e => setEditQty(e.target.value)} className="input-glass w-full text-sm" />
+                        </div>
+                    </div>
+                    <DialogFooter className="pt-2">
+                        <motion.button whileTap={{ scale: 0.95 }} onClick={saveUpdate} disabled={saving}
+                            className="btn-primary py-2.5 px-6 text-sm flex items-center gap-2 w-full justify-center">
+                            {saving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
+                            {saving ? "Saving..." : "Save"}
+                        </motion.button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* ─── Scan Dialog ─── */}
+            <Dialog open={scanOpen} onOpenChange={(v) => { setScanOpen(v); if (!v) { setScanPhase("upload"); setScannedItems([]); } }}>
+                <DialogContent className="bg-card border-border rounded-2xl max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="text-foreground">{scanPhase === "upload" ? "Scan Your Items" : "Review Scanned Items"}</DialogTitle>
+                        <DialogDescription>{scanPhase === "upload" ? "Take a photo or upload an image of your groceries." : "Edit quantities and confirm the items."}</DialogDescription>
+                    </DialogHeader>
+
+                    {scanPhase === "upload" ? (
+                        <div className="space-y-4 pt-2">
+                            <input type="file" ref={fileRef} accept="image/*" className="hidden"
+                                onChange={(e) => { if (e.target.files?.[0]) handleScanFile(e.target.files[0]); }} />
+                            {scanning ? (
+                                <div className="py-12 flex flex-col items-center gap-3">
+                                    <Loader2 size={32} className="animate-spin text-primary" />
+                                    <p className="text-sm text-muted-foreground">Analyzing your groceries...</p>
                                 </div>
-                                <motion.button whileTap={{ scale: 0.97 }} onClick={addItem} disabled={saving}
-                                    className="btn-primary w-full py-3.5 text-sm font-bold flex items-center justify-center gap-2">
-                                    {saving ? <Loader2 size={18} className="animate-spin" /> : <Plus size={18} />}
-                                    {saving ? "Adding..." : "Add to Store"}
-                                </motion.button>
-                            </motion.div>
-                        </>
-                    )}
-                </AnimatePresence>
-
-                {/* ── Edit Item Dialog ── */}
-                <AnimatePresence>
-                    {editItem && (
-                        <>
-                            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                                className="fixed inset-0 bg-black/70 backdrop-blur-md z-50" onClick={() => setEditItem(null)} />
-                            <motion.div initial={{ y: "100%", opacity: 0.5 }} animate={{ y: 0, opacity: 1 }} exit={{ y: "100%", opacity: 0 }}
-                                transition={{ type: "spring", damping: 30, stiffness: 350 }}
-                                className="fixed bottom-0 left-0 right-0 z-50 glass-card-static rounded-t-[32px] rounded-b-none p-6 space-y-5">
-                                <div className="flex justify-center"><div className="w-10 h-1 rounded-full bg-white/10" /></div>
-                                <h3 className="text-lg font-bold text-foreground text-center">Edit {editItem.name}</h3>
-                                <input value={newName} onChange={(e) => setNewName(e.target.value)} className="input-glass w-full text-sm" />
-                                <input value={newQty} onChange={(e) => setNewQty(e.target.value)} placeholder="New quantity"
-                                    className="input-glass w-full text-sm" />
-                                <div className="flex gap-3">
-                                    <motion.button whileTap={{ scale: 0.97 }} onClick={() => setEditItem(null)}
-                                        className="btn-secondary flex-1 py-3 text-sm font-medium">Cancel</motion.button>
-                                    <motion.button whileTap={{ scale: 0.97 }} onClick={saveUpdate} disabled={saving}
-                                        className="btn-primary flex-1 py-3 text-sm font-bold flex items-center justify-center gap-2">
-                                        {saving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
-                                        Save
+                            ) : (
+                                <div className="grid grid-cols-2 gap-3">
+                                    <motion.button whileTap={{ scale: 0.95 }} onClick={() => {
+                                        fileRef.current?.setAttribute("capture", "environment");
+                                        fileRef.current?.click();
+                                    }}
+                                        className="glass-card flex flex-col items-center gap-3 py-8 cursor-pointer hover:border-primary/30 transition-colors">
+                                        <div className="icon-box"><Camera size={24} className="text-primary" strokeWidth={1.5} /></div>
+                                        <span className="text-sm font-medium text-foreground">Capture</span>
+                                    </motion.button>
+                                    <motion.button whileTap={{ scale: 0.95 }} onClick={() => {
+                                        fileRef.current?.removeAttribute("capture");
+                                        fileRef.current?.click();
+                                    }}
+                                        className="glass-card flex flex-col items-center gap-3 py-8 cursor-pointer hover:border-primary/30 transition-colors">
+                                        <div className="icon-box"><Upload size={24} className="text-primary" strokeWidth={1.5} /></div>
+                                        <span className="text-sm font-medium text-foreground">Upload</span>
                                     </motion.button>
                                 </div>
-                            </motion.div>
-                        </>
-                    )}
-                </AnimatePresence>
-
-                {/* ── Scan Preview Dialog ── */}
-                <AnimatePresence>
-                    {scanPreview && (
-                        <>
-                            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                                className="fixed inset-0 bg-black/70 backdrop-blur-md z-50" onClick={() => setScanPreview(false)} />
-                            <motion.div initial={{ y: "100%", opacity: 0.5 }} animate={{ y: 0, opacity: 1 }} exit={{ y: "100%", opacity: 0 }}
-                                transition={{ type: "spring", damping: 30, stiffness: 350 }}
-                                className="fixed bottom-0 left-0 right-0 z-50 glass-card-static rounded-t-[32px] rounded-b-none p-6 max-h-[80vh] overflow-y-auto space-y-4">
-                                <div className="flex justify-center"><div className="w-10 h-1 rounded-full bg-white/10" /></div>
-                                <button onClick={() => setScanPreview(false)} className="absolute right-5 top-5 p-1.5 rounded-full bg-white/5">
-                                    <X size={18} className="text-muted-foreground" />
-                                </button>
-                                <div className="text-center space-y-1">
-                                    <div className="icon-box mx-auto" style={{ background: "rgba(16,185,129,0.1)", borderColor: "rgba(16,185,129,0.2)" }}>
-                                        <ScanLine size={22} className="text-primary" strokeWidth={1.5} />
+                            )}
+                        </div>
+                    ) : (
+                        <div className="space-y-4 pt-2">
+                            {scannedItems.map((si, idx) => (
+                                <div key={idx} className="glass-card-static flex items-center gap-3 p-3">
+                                    <div className="icon-box-sm shrink-0">
+                                        <Package size={16} className="text-primary" strokeWidth={1.5} />
                                     </div>
-                                    <h3 className="text-lg font-bold text-foreground">Scanned Items</h3>
-                                    <p className="text-xs text-muted-foreground">Review and confirm items to add</p>
+                                    <input value={si.name} onChange={e => { const c = [...scannedItems]; c[idx] = { ...c[idx], name: e.target.value }; setScannedItems(c); }}
+                                        placeholder="Item name" className="input-glass flex-1 text-sm py-2" />
+                                    <div className="relative">
+                                        <Pencil size={12} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                                        <input value={si.qty} onChange={e => { const c = [...scannedItems]; c[idx] = { ...c[idx], qty: e.target.value }; setScannedItems(c); }}
+                                            className="input-glass w-20 text-sm py-2 pr-7 text-center" />
+                                    </div>
+                                    <button onClick={() => setScannedItems(prev => prev.filter((_, i) => i !== idx))} className="p-1.5 rounded-lg hover:bg-white/5">
+                                        <X size={14} className="text-muted-foreground" />
+                                    </button>
                                 </div>
-                                <div className="space-y-2">
-                                    {scannedItems.map((item, i) => (
-                                        <div key={i} className="glass-card p-3.5 flex items-center justify-between">
-                                            <div>
-                                                <p className="text-sm font-semibold text-foreground">{item.name}</p>
-                                                <p className="text-xs text-muted-foreground">{item.qty} · {categoryLabels[item.category]?.split(" ").slice(1).join(" ") || item.category}</p>
-                                            </div>
-                                            <button onClick={() => setScannedItems((prev) => prev.filter((_, idx) => idx !== i))}
-                                                className="p-1.5 rounded-lg hover:bg-destructive/10">
-                                                <X size={14} className="text-destructive" />
-                                            </button>
-                                        </div>
-                                    ))}
-                                </div>
-                                <motion.button whileTap={{ scale: 0.97 }} onClick={confirmScannedItems} disabled={saving || scannedItems.length === 0}
-                                    className="btn-primary w-full py-3.5 text-sm font-bold flex items-center justify-center gap-2">
-                                    {saving ? <Loader2 size={18} className="animate-spin" /> : <Check size={18} />}
-                                    {saving ? "Adding..." : `Add ${scannedItems.length} Items`}
-                                </motion.button>
-                            </motion.div>
-                        </>
+                            ))}
+                            <motion.button whileTap={{ scale: 0.95 }} onClick={addMissedItem}
+                                className="btn-secondary py-2 px-4 text-sm flex items-center gap-2 w-full justify-center">
+                                <Plus size={14} /> Add Missed Item
+                            </motion.button>
+                            <motion.button whileTap={{ scale: 0.95 }} onClick={confirmScannedItems} disabled={saving || scannedItems.length === 0}
+                                className="btn-primary py-2.5 px-6 text-sm flex items-center gap-2 w-full justify-center">
+                                {saving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
+                                {saving ? "Adding..." : "Confirm & Add All"}
+                            </motion.button>
+                        </div>
                     )}
-                </AnimatePresence>
-
-            </div>
+                </DialogContent>
+            </Dialog>
         </AppLayout>
     );
 }
