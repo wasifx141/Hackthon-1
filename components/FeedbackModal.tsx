@@ -112,22 +112,19 @@ export default function FeedbackModal({ isOpen, onClose, mealName, mealId, onFee
             onClick={handleSkip}
           />
 
-          {/* Modal */}
+          {/* Modal — centered vertical card (onboarding style) */}
           <motion.div
-            initial={{ y: "100%", opacity: 0.5 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: "100%", opacity: 0 }}
-            transition={{ type: "spring", damping: 28, stiffness: 300 }}
-            className="fixed bottom-0 left-0 right-0 z-50 rounded-t-[32px] max-h-[90vh] overflow-y-auto"
+            initial={{ scale: 0.9, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0.9, opacity: 0 }}
+            transition={{ type: "spring", damping: 25, stiffness: 300 }}
+            className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50
+                       w-[calc(100%-2rem)] max-w-sm rounded-[24px] max-h-[85vh] overflow-y-auto"
             style={{
               background: "linear-gradient(180deg, hsl(var(--card)) 0%, hsl(var(--background)) 100%)",
-              borderTop: "1px solid hsl(var(--border))",
+              border: "1px solid hsl(var(--border))",
             }}
           >
-            {/* Handle bar */}
-            <div className="flex justify-center pt-4 pb-1">
-              <div className="w-10 h-1 rounded-full bg-white/10" />
-            </div>
 
             {/* Close/Skip */}
             <button
@@ -175,8 +172,8 @@ export default function FeedbackModal({ isOpen, onClose, mealName, mealId, onFee
                         whileHover={{ scale: 1.1, y: -4 }}
                         onClick={() => handleRatingSelect(item.value)}
                         className={`flex flex-col items-center gap-2 p-3 rounded-2xl border transition-all duration-300 ${rating === item.value
-                            ? `${item.bg} ${item.border} scale-110`
-                            : "border-transparent hover:bg-white/5"
+                          ? `${item.bg} ${item.border} scale-110`
+                          : "border-transparent hover:bg-white/5"
                           }`}
                       >
                         <span className="text-3xl">{item.emoji}</span>
@@ -236,8 +233,8 @@ export default function FeedbackModal({ isOpen, onClose, mealName, mealId, onFee
                           whileTap={{ scale: 0.93 }}
                           onClick={() => toggleTag(tag)}
                           className={`text-xs py-2 px-3.5 rounded-full border transition-all duration-200 ${selectedTags.includes(tag)
-                              ? "bg-primary/15 border-primary/30 text-primary font-semibold"
-                              : "bg-white/5 border-border text-muted-foreground hover:bg-white/10"
+                            ? "bg-primary/15 border-primary/30 text-primary font-semibold"
+                            : "bg-white/5 border-border text-muted-foreground hover:bg-white/10"
                             }`}
                         >
                           {selectedTags.includes(tag) && "✓ "}{tag}
